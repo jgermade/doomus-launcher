@@ -237,6 +237,7 @@ fun EmptyPinnedSlotTile(
     isDragging: Boolean,
     isDropTarget: Boolean,
     showSubtleOutline: Boolean,
+    showLabel: Boolean = true,
     iconSize: Dp = 52.dp,
     labelSize: TextUnit = 12.sp,
     modifier: Modifier = Modifier,
@@ -279,13 +280,15 @@ fun EmptyPinnedSlotTile(
                     shape = RoundedCornerShape(16.dp),
                 ),
         )
-        // Reserve identical label height so empty slots align perfectly with populated tiles.
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "",
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize),
-            maxLines = 1,
-        )
+        // Reserve identical label height when labels are shown so empty slots align with populated tiles.
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "",
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize),
+                maxLines = 1,
+            )
+        }
     }
 }
 

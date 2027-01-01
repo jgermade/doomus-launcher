@@ -311,6 +311,23 @@ fun SettingsPanel(
                                     onUpdateAppearance { it.copy(labelSizeSp = raw.roundToInt()) }
                                 },
                             )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp)
+                                    .height(1.dp)
+                                    .background(Color(0x1CFFFFFF)),
+                            )
+
+                            SettingsToggleRow(
+                                title = stringResource(R.string.appearance_large_dock_title),
+                                subtitle = stringResource(R.string.appearance_large_dock_summary),
+                                checked = appearance.largeDockWithoutLabels,
+                                onCheckedChange = { checked ->
+                                    onUpdateAppearance { it.copy(largeDockWithoutLabels = checked) }
+                                },
+                            )
                         }
                     }
 

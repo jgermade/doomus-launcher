@@ -485,6 +485,7 @@ class LauncherControllerTest {
                 overlayBgColor = 0xFF101522L,
                 overlayAlpha = 0.40f,
                 overlayBlurDp = 12f,
+                largeDockWithoutLabels = true,
             )
         }
         runCurrent()
@@ -492,6 +493,7 @@ class LauncherControllerTest {
         assertEquals(5, updated.desktopGrid.columns)
         assertEquals(5, updated.pinnedSlots.size)
         assertEquals(46, updated.appearance.iconSizeDp)
+        assertTrue(updated.appearance.largeDockWithoutLabels)
         assertEquals(0xFF34D399L, updated.appearance.accentColor)
         assertEquals(0xFF0E1A2BL, updated.appearance.panelBgColor)
         assertEquals(0.65f, updated.appearance.panelAlpha, 0.001f)

@@ -69,6 +69,7 @@ data class AppearanceSettings(
     val overlayAlpha: Float = DEFAULT_OVERLAY_ALPHA,
     val overlayBlurDp: Float = DEFAULT_OVERLAY_BLUR_DP,
     val iconPackPackage: String? = null,
+    val largeDockWithoutLabels: Boolean = false,
 ) {
     fun clamped(): AppearanceSettings = copy(
         gridColumns = gridColumns.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),

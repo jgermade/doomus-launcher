@@ -80,6 +80,8 @@
     <string name="appearance_grid_columns">Grid columns</string>
     <string name="appearance_icon_size">Icon size</string>
     <string name="appearance_label_size">Label size</string>
+    <string name="appearance_large_dock_title">Large dock icons without labels</string>
+    <string name="appearance_large_dock_summary">Show larger icons in the dock row and hide their names</string>
     <string name="appearance_group_colors">Colors</string>
     <string name="appearance_accent_color">Accent color</string>
     <string name="appearance_drawer_bg">Drawer background</string>

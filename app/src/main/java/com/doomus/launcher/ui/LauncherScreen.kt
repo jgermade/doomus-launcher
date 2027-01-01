@@ -1304,8 +1304,16 @@ fun LauncherScreen(
         val panelColumns = appearance.gridColumns
         val iconSizeDp = appearance.iconSizeDp.dp
         val labelSizeSp = appearance.labelSizeSp.sp
+        val dockLargeNoLabels = appearance.largeDockWithoutLabels
+        val dockIconSizeDp = if (dockLargeNoLabels) {
+            (iconSizeDp + 10.dp).coerceAtMost(72.dp)
+        } else {
+            iconSizeDp
+        }
+        val dockShowLabel = !dockLargeNoLabels
         val rowStepHeightDp = iconSizeDp + 44.dp
-        val closedContentHeightDp = iconSizeDp + 66.dp
+        val dockRowHeightDp = if (dockLargeNoLabels) dockIconSizeDp + 26.dp else rowStepHeightDp
+        val closedContentHeightDp = dockRowHeightDp + 22.dp
 
         val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val statusBarTopPx = with(density) { statusBarTopDp.toPx() }
@@ -1335,8 +1343,9 @@ fun LauncherScreen(
         val closedOffsetPx = (maxHeightPx - closedHeightPx).coerceAtLeast(openOffsetPx)
 
         // Half detent height tracks pinnedRows dynamically (only active when pinnedRows >= 2).
+        val extraPinnedRows = (uiState.pinnedRows - 1).coerceAtLeast(0)
         val desiredHalfHeightPx = with(density) {
-            (20.dp + 4.dp + (rowStepHeightDp * uiState.pinnedRows) + DIVIDER_HEIGHT + 8.dp).toPx()
+            (20.dp + 4.dp + dockRowHeightDp + (rowStepHeightDp * extraPinnedRows) + DIVIDER_HEIGHT + 8.dp).toPx()
         } + navBarBottomPx
         val halfOffsetPx = (maxHeightPx - desiredHalfHeightPx)
             .coerceIn(openOffsetPx + with(density) { 48.dp.toPx() }, closedOffsetPx)
@@ -2348,12 +2357,16 @@ fun LauncherScreen(
                                 panelTarget.slotIndex == slotIndex &&
                                 panelTarget.armed
 
+                            val tileIconSize = if (isDockRow) dockIconSizeDp else iconSizeDp
+                            val tileShowLabel = if (isDockRow) dockShowLabel else true
+
                             if (slotItem == null) {
                                 EmptyPinnedSlotTile(
                                     isDragging = slotAcceptsDropVisual,
                                     isDropTarget = isDropTarget,
                                     showSubtleOutline = false,
-                                    iconSize = iconSizeDp,
+                                    showLabel = tileShowLabel,
+                                    iconSize = tileIconSize,
                                     labelSize = labelSizeSp,
                                     modifier = Modifier
                                         .alpha(slotAlpha)
@@ -2383,9 +2396,9 @@ fun LauncherScreen(
                                     isBeingDragged = isDragged,
                                     isReorderTarget = !isDragged && isDropTarget,
                                     isGroupArmed = isGroupArmed,
-                                    showLabel = true,
+                                    showLabel = tileShowLabel,
                                     hasNotification = uiState.hasNotification(slotItem),
-                                    iconSize = iconSizeDp,
+                                    iconSize = tileIconSize,
                                     labelSize = labelSizeSp,
                                     modifier = Modifier
                                         .alpha(slotAlpha)
