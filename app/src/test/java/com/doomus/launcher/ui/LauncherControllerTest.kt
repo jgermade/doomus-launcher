@@ -50,8 +50,8 @@ class LauncherControllerTest {
         override fun observePackageChanges(): Flow<PackageChangeEvent> = events
     }
 
-    private fun app(name: String, label: String) =
-        AppInfo(ComponentKey("com.example.$name", "Main", 0L), label)
+    private fun app(name: String, label: String, userSerial: Long = 0L) =
+        AppInfo(ComponentKey("com.example.$name", "Main", userSerial), label)
 
     @Test
     fun pinnedZoneAndDivider_pinGroupRenameDissolveAndPersistToDataStore() = runTest {
@@ -236,5 +236,60 @@ class LauncherControllerTest {
         val afterRemove = controller.uiState.first { it.desktopItems.isEmpty() }
         assertEquals(2, afterRemove.drawerItems.size)
         assertTrue(layoutRepo.layout.first().desktopItems.isEmpty())
+    }
+
+    @Test
+    fun workProfileToggle_switchesDrawerBetweenPersonalAndWorkWhilePreservingPinnedSlots() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val personalMail = app("mail", "Mail", userSerial = 0L)
+        val personalNotes = app("notes", "Notes", userSerial = 0L)
+        val workSlack = app("slack", "Slack", userSerial = 10L)
+        val workMail = app("mail", "Mail", userSerial = 10L)
+
+        val appRepo = AppRepository(
+            appSource = FakeAppSource(listOf(personalMail, personalNotes, workSlack, workMail)),
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+        )
+        val layoutRepo = LayoutRepository(
+            DataStoreFactory.create(
+                serializer = LauncherLayoutSerializer,
+                corruptionHandler = ReplaceFileCorruptionHandler { LauncherLayout() },
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("work_profile_layout.json") },
+            ),
+        )
+        val controller = LauncherController(
+            appRepository = appRepo,
+            layoutRepository = layoutRepo,
+            scope = backgroundScope,
+        )
+        runCurrent()
+
+        val initial = controller.uiState.first { it.hasWorkProfile }
+        assertEquals(AppProfileFilter.Personal, initial.activeProfile)
+        assertEquals(
+            listOf(Item.App(personalMail.key), Item.App(personalNotes.key)),
+            initial.drawerItems,
+        )
+
+        // Pin a personal app to slot 0, then toggle to Work profile.
+        controller.pinDrawerItemToSlot(Item.App(personalMail.key), targetSlot = 0)
+        runCurrent()
+        controller.toggleWorkProfile()
+        runCurrent()
+
+        val workState = controller.uiState.first { it.activeProfile == AppProfileFilter.Work }
+        assertEquals(Item.App(personalMail.key), workState.pinnedSlots[0])
+        assertEquals(
+            listOf(Item.App(workMail.key), Item.App(workSlack.key)),
+            workState.drawerItems,
+        )
+
+        // Toggle back to Personal profile.
+        controller.toggleWorkProfile()
+        runCurrent()
+        val backToPersonal = controller.uiState.first { it.activeProfile == AppProfileFilter.Personal }
+        assertEquals(listOf(Item.App(personalNotes.key)), backToPersonal.drawerItems)
     }
 }

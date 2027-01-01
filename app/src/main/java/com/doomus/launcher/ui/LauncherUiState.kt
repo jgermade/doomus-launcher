@@ -26,6 +26,11 @@ enum class PanelTab {
     Widgets,
 }
 
+enum class AppProfileFilter {
+    Personal,
+    Work,
+}
+
 enum class PanelDetent {
     Closed,
     Half,
@@ -42,6 +47,9 @@ data class LauncherUiState(
     val pinnedRows: Int = LauncherLayout.DEFAULT_PINNED_ROWS,
     val pinnedSlots: List<Item?> = List(PinnedPanelOperations.DEFAULT_COLUMNS) { null },
     val drawerItems: List<Item> = emptyList(),
+    val allDrawerItems: List<Item> = emptyList(),
+    val hasWorkProfile: Boolean = false,
+    val activeProfile: AppProfileFilter = AppProfileFilter.Personal,
     val desktopItems: List<DesktopItem> = emptyList(),
     val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
     val searchQuery: String = "",
@@ -54,7 +62,7 @@ data class LauncherUiState(
         get() = ReconciledPanel(
             pinnedRows = pinnedRows,
             pinnedSlots = pinnedSlots,
-            drawerItems = drawerItems,
+            drawerItems = allDrawerItems,
         )
 
     val hasHalfDetent: Boolean
@@ -84,18 +92,21 @@ class LauncherController(
     private val searchQuery = MutableStateFlow("")
     private val isSearchActive = MutableStateFlow(false)
     private val activeTab = MutableStateFlow(PanelTab.Apps)
+    private val activeProfile = MutableStateFlow(AppProfileFilter.Personal)
     private val openGroupRef = MutableStateFlow<OpenGroupRef?>(null)
 
     private val panelControls = combine(
         searchQuery,
         isSearchActive,
         activeTab,
+        activeProfile,
         openGroupRef,
-    ) { query, searching, tab, groupRef ->
+    ) { query, searching, tab, profile, groupRef ->
         PanelControlState(
             searchQuery = query,
             isSearchActive = searching,
             activeTab = tab,
+            activeProfile = profile,
             openGroupRef = groupRef,
         )
     }
@@ -105,13 +116,34 @@ class LauncherController(
         layoutRepository.layout,
         panelControls,
     ) { installedApps, layout, controls ->
+        val personalSerial = appRepository.personalUserSerial
         val appsByKey = installedApps.associateBy { it.key }
+        val hasWorkProfile = installedApps.any { it.key.userSerial != personalSerial }
+        val effectiveProfile = if (hasWorkProfile) controls.activeProfile else AppProfileFilter.Personal
+
         val reconciled = PinnedPanelOperations.reconcile(
             pinnedRows = layout.pinnedRows,
             pinnedSlots = layout.pinnedSlots,
             drawerGroups = layout.drawerGroups,
             installedApps = installedApps,
         )
+        val visibleDrawerItems = if (!hasWorkProfile) {
+            reconciled.drawerItems
+        } else {
+            reconciled.drawerItems.filter { item ->
+                when (item) {
+                    is Item.App -> when (effectiveProfile) {
+                        AppProfileFilter.Personal -> item.key.userSerial == personalSerial
+                        AppProfileFilter.Work -> item.key.userSerial != personalSerial
+                    }
+
+                    is Item.Group -> when (effectiveProfile) {
+                        AppProfileFilter.Personal -> item.apps.any { it.userSerial == personalSerial }
+                        AppProfileFilter.Work -> item.apps.any { it.userSerial != personalSerial }
+                    }
+                }
+            }
+        }
         val reconciledDesktop = DesktopOperations.reconcileDesktopItems(
             desktopItems = layout.desktopItems,
             installedApps = installedApps,
@@ -136,7 +168,10 @@ class LauncherController(
             appsByKey = appsByKey,
             pinnedRows = reconciled.pinnedRows,
             pinnedSlots = reconciled.pinnedSlots,
-            drawerItems = reconciled.drawerItems,
+            drawerItems = visibleDrawerItems,
+            allDrawerItems = reconciled.drawerItems,
+            hasWorkProfile = hasWorkProfile,
+            activeProfile = effectiveProfile,
             desktopItems = reconciledDesktop,
             desktopGrid = desktopGrid,
             searchQuery = controls.searchQuery,
@@ -155,6 +190,7 @@ class LauncherController(
         val searchQuery: String,
         val isSearchActive: Boolean,
         val activeTab: PanelTab,
+        val activeProfile: AppProfileFilter,
         val openGroupRef: OpenGroupRef?,
     )
 
@@ -186,6 +222,22 @@ class LauncherController(
         if (tab != PanelTab.Apps) {
             openGroupRef.value = null
         }
+    }
+
+    fun toggleWorkProfile() {
+        if (!uiState.value.hasWorkProfile) return
+        activeTab.value = PanelTab.Apps
+        isSearchActive.value = false
+        searchQuery.value = ""
+        openGroupRef.value = null
+        activeProfile.value = when (activeProfile.value) {
+            AppProfileFilter.Personal -> AppProfileFilter.Work
+            AppProfileFilter.Work -> AppProfileFilter.Personal
+        }
+    }
+
+    fun resetProfileToPersonal() {
+        activeProfile.value = AppProfileFilter.Personal
     }
 
     fun openGroup(groupId: String) {

@@ -13,6 +13,9 @@ sealed interface PackageChangeEvent {
 }
 
 interface AppSource {
+    val personalUserSerial: Long
+        get() = 0L
+
     fun loadAllApps(): List<AppInfo>
     fun loadAppsForPackage(packageName: String, userSerial: Long): List<AppInfo>
     fun launchApp(key: ComponentKey): Boolean

@@ -87,8 +87,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -403,6 +405,9 @@ fun LauncherScreen(
             }
             if (uiState.activeTab != PanelTab.Apps) {
                 controller.selectTab(PanelTab.Apps)
+            }
+            if (uiState.activeProfile != AppProfileFilter.Personal) {
+                controller.resetProfileToPersonal()
             }
             if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0) {
                 gridState.animateScrollToItem(0)
@@ -1562,12 +1567,15 @@ fun LauncherScreen(
                 }
             }
 
-            // Bottom menu (Apps, Widgets, Search) mounted directly at the bottom of the panel sheet
-            // so it rides in naturally with the sheet without any extra pop-in/expand animation.
+            // Bottom menu (Apps, Widgets, Search, plus optional Work Profile toggle) mounted directly
+            // at the bottom of the panel sheet so it rides in naturally without extra animation.
             PanelBottomMenu(
                 activeTab = uiState.activeTab,
                 isSearchActive = uiState.isSearchActive,
+                hasWorkProfile = uiState.hasWorkProfile,
+                isWorkProfileSelected = uiState.activeProfile == AppProfileFilter.Work,
                 onSelectTab = controller::selectTab,
+                onToggleWorkProfile = controller::toggleWorkProfile,
                 onOpenSearch = controller::openSearch,
                 onSearchQueryChange = controller::setSearchQuery,
                 onCloseSearch = controller::closeSearch,
@@ -1757,7 +1765,10 @@ private fun DraggablePinnedDivider(
 private fun PanelBottomMenu(
     activeTab: PanelTab,
     isSearchActive: Boolean,
+    hasWorkProfile: Boolean,
+    isWorkProfileSelected: Boolean,
     onSelectTab: (PanelTab) -> Unit,
+    onToggleWorkProfile: () -> Unit,
     onOpenSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCloseSearch: () -> Unit,
@@ -1872,10 +1883,36 @@ private fun PanelBottomMenu(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (hasWorkProfile) {
+                        val workDescription = stringResource(R.string.toggle_work_profile)
+                        val workActive = activeTab == PanelTab.Apps && isWorkProfileSelected
+                        Box(
+                            modifier = Modifier
+                                .width(44.dp)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (workActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                    else Color.Transparent,
+                                )
+                                .clickable(onClick = onToggleWorkProfile)
+                                .semantics { contentDescription = workDescription },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WorkProfileBriefcaseIcon(
+                                color = if (workActive) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(18.dp).height(18.dp),
+                            )
+                        }
+                    }
                     PanelTabChip(
                         label = stringResource(R.string.tab_apps),
-                        selected = activeTab == PanelTab.Apps,
-                        onClick = { onSelectTab(PanelTab.Apps) },
+                        selected = activeTab == PanelTab.Apps && !isWorkProfileSelected,
+                        onClick = {
+                            if (isWorkProfileSelected) onToggleWorkProfile()
+                            else onSelectTab(PanelTab.Apps)
+                        },
                         modifier = Modifier.weight(1f),
                     )
                     PanelTabChip(
@@ -1933,6 +1970,49 @@ private fun SearchMagnifierIcon(
             start = handleStart,
             end = handleEnd,
             strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun WorkProfileBriefcaseIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.12f
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        val bodyTop = size.height * 0.30f
+        val bodyHeight = size.height * 0.56f
+        val bodyLeft = size.width * 0.10f
+        val bodyWidth = size.width * 0.80f
+
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(bodyLeft, bodyTop),
+            size = Size(bodyWidth, bodyHeight),
+            cornerRadius = CornerRadius(size.minDimension * 0.14f, size.minDimension * 0.14f),
+            style = stroke,
+        )
+        // Top handle
+        val handleLeft = size.width * 0.34f
+        val handleWidth = size.width * 0.32f
+        val handleTop = size.height * 0.14f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(handleLeft, handleTop),
+            size = Size(handleWidth, bodyTop - handleTop),
+            cornerRadius = CornerRadius(size.minDimension * 0.08f, size.minDimension * 0.08f),
+            style = stroke,
+        )
+        // Center clasp line
+        val claspY = bodyTop + bodyHeight * 0.42f
+        drawLine(
+            color = color,
+            start = Offset(bodyLeft + strokeWidth * 0.5f, claspY),
+            end = Offset(bodyLeft + bodyWidth - strokeWidth * 0.5f, claspY),
+            strokeWidth = strokeWidth * 0.85f,
             cap = StrokeCap.Round,
         )
     }

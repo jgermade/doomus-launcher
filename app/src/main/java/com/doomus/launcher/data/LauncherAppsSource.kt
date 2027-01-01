@@ -6,6 +6,7 @@ import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import com.doomus.launcher.model.AppInfo
@@ -24,6 +25,9 @@ class LauncherAppsSource(
         context.getSystemService(UserManager::class.java)
     private val mainHandler: Handler = Handler(Looper.getMainLooper())
     private val selfPackageName: String = context.packageName
+
+    override val personalUserSerial: Long =
+        userManager.getSerialNumberForUser(Process.myUserHandle())
 
     override fun loadAllApps(): List<AppInfo> {
         val result = mutableListOf<AppInfo>()

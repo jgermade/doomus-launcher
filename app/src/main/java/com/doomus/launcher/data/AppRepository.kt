@@ -25,6 +25,9 @@ class AppRepository(
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
+    val personalUserSerial: Long
+        get() = appSource.personalUserSerial
+
     init {
         scope.launch(ioDispatcher) {
             refresh()
