@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doomus Launcher — Minimal Android Home Screen</title>
+  <meta name="description" content="Doomus Launcher is an open-source Android launcher unifying dock, app drawer, drag-only grouping, and home screen widgets. 100% offline with zero tracking.">
+  <meta property="og:title" content="Doomus Launcher">
+  <meta property="og:description" content="Minimal, privacy-first Android launcher unifying dock, drawer, drag-to-group, and widgets.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/icon.png">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="./">
+        <img src="assets/icon.svg" alt="Doomus Launcher icon">
+        <span>Doomus Launcher</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="active" href="./">Overview</a>
+        <a href="support.html">Support &amp; FAQ</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/jgermade/doomus-launcher">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <div class="badge-row">
+          <span class="pill accent">Open Source · GPL-3.0</span>
+          <span class="pill">Android 10+</span>
+          <span class="pill">100% Offline · Zero Tracking</span>
+        </div>
+        <h1>Dock, drawer, groups, and widgets — unified.</h1>
+        <p class="lead">
+          Doomus Launcher is a clean Android home screen built from scratch with Kotlin and Jetpack Compose.
+          Keep your favorite apps in a resizable pinned dock, organize groups purely by dragging, and customize every color without ads or telemetry.
+        </p>
+        <div class="cta-row">
+          <a class="btn primary" href="https://github.com/jgermade/doomus-launcher/releases/latest">
+            Download APK (GitHub)
+          </a>
+          <a class="btn" href="https://github.com/jgermade/doomus-launcher">
+            View Source Code
+          </a>
+        </div>
+      </div>
+
+      <div aria-hidden="true">
+        <div class="phone-frame">
+          <div class="mock-widgets">
+            <div class="mock-clock">
+              <div class="time"><strong>19</strong><span>:23</span></div>
+              <div class="date">Fri, Jan 2</div>
+            </div>
+            <div class="mock-cal">
+              <div class="month">JAN</div>
+              <div class="day">2<span class="dow">FRI</span></div>
+            </div>
+          </div>
+
+          <div class="mock-drawer">
+            <div class="mock-handle"></div>
+            <div class="mock-grid">
+              <div class="mock-app"></div>
+              <div class="mock-app c2"></div>
+              <div class="mock-app c3"></div>
+              <div class="mock-app group"><i></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="mock-divider"></div>
+            <div class="mock-grid">
+              <div class="mock-app c4"></div>
+              <div class="mock-app"></div>
+              <div class="mock-app c3"></div>
+              <div class="mock-app c2"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Designed for speed and clarity</h2>
+      <p class="section-sub">
+        Every gesture is direct and predictable — no buried menus, no accidental folders, and zero bloat.
+      </p>
+      <div class="grid">
+        <article class="card">
+          <h3>Unified Dock &amp; Drawer</h3>
+          <p>
+            One continuous panel with closed (dock), intermediate (pinned rows), and open states.
+            Tap empty desktop space to pop open your pinned rows, or swipe smoothly to all apps.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Drag-Only Grouping</h3>
+          <p>
+            Hover over an app for 300 ms to create a group, drop apps inside, reorder freely, or pull an app out to dissolve a group automatically.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Resizable Pinned Zone</h3>
+          <p>
+            Hold the divider line to charge and unlock it, then drag to keep 1 to 4 manual-order rows above the alphabetical app drawer.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Multi-Page Desktop &amp; Widgets</h3>
+          <p>
+            Drop apps or widgets onto a drawer-matched grid with live 4-edge resizing, plus built-in minimal Clock and Calendar widgets.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Full Color &amp; Icon Control</h3>
+          <p>
+            Pick exact colors with an HSV/Hex color picker for drawer, overlay, accent, and widgets. Apply Nova/ADW icon packs or customize individual app icons.
+          </p>
+        </article>
+        <article class="card">
+          <h3>Offline &amp; Portable</h3>
+          <p>
+            No internet permission, no analytics, and no ads. Export and restore your full layout — dock, groups, settings, custom icons, and widgets — as JSON.
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>Doomus Launcher · Licensed under <a href="https://github.com/jgermade/doomus-launcher/blob/main/LICENSE">GNU GPL-3.0</a></span>
+      <div class="footer-links">
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="support.html">Support &amp; FAQ</a>
+        <a href="https://github.com/jgermade/doomus-launcher/releases">Releases</a>
+        <a href="https://github.com/jgermade/doomus-launcher/issues">Issues</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
