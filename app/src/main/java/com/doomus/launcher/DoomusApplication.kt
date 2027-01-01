@@ -9,7 +9,6 @@ import com.doomus.launcher.data.IconPackManager
 import com.doomus.launcher.data.LauncherAppsSource
 import com.doomus.launcher.data.LauncherIconLoader
 import com.doomus.launcher.data.LayoutRepository
-import com.doomus.launcher.data.NotificationBadgeStore
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.ui.LauncherController
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +65,6 @@ class DoomusApplication : Application() {
             layoutRepository = layoutRepository,
             scope = applicationScope,
             onWidgetDeleted = widgetHostController::deleteWidget,
-            notificationCounts = NotificationBadgeStore.counts,
         )
 
         applicationScope.launch {

@@ -120,7 +120,7 @@ sealed interface DesktopItem {
 ### Phase 4: Polish
 - [x] Settings (rows, columns, icon size, colors, transparency)
 - [x] Icon packs
-- [x] Notification dots
+- [ ] Notification dots (deferred: Play Protect blocks sideloaded `NotificationListenerService`)
 - [x] Layout backup and restore
 
 ## Schedule

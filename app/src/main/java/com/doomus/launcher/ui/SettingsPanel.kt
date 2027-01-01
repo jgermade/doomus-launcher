@@ -70,13 +70,11 @@ fun SettingsPanel(
     general: GeneralSettings,
     appearance: AppearanceSettings,
     iconPackManager: IconPackManager? = null,
-    isNotificationAccessGranted: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
     onSelectSection: (SettingsSection) -> Unit,
     onUpdateGeneral: ((GeneralSettings) -> GeneralSettings) -> Unit,
     onUpdateAppearance: ((AppearanceSettings) -> AppearanceSettings) -> Unit,
     onResetAppearance: () -> Unit,
-    onOpenNotificationAccess: () -> Unit = {},
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
     onClose: () -> Unit,
@@ -160,52 +158,6 @@ fun SettingsPanel(
                                     onUpdateGeneral { it.copy(showPinnedInDrawer = checked) }
                                 },
                             )
-                        }
-                    }
-
-                    item(key = "general-notifications") {
-                        SettingsGroupCard(title = stringResource(R.string.settings_group_notifications)) {
-                            SettingsToggleRow(
-                                title = stringResource(R.string.settings_notification_dots_title),
-                                subtitle = stringResource(R.string.settings_notification_dots_summary),
-                                checked = general.showNotificationDots,
-                                onCheckedChange = { checked ->
-                                    onUpdateGeneral { it.copy(showNotificationDots = checked) }
-                                    if (checked && !isNotificationAccessGranted) {
-                                        onOpenNotificationAccess()
-                                    }
-                                },
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            if (isNotificationAccessGranted) {
-                                Text(
-                                    text = stringResource(R.string.settings_notification_access_granted),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
-                                        .border(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                            RoundedCornerShape(12.dp),
-                                        )
-                                        .clickable(onClick = onOpenNotificationAccess)
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_notification_access_grant),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
                         }
                     }
 

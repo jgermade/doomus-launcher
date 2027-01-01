@@ -93,16 +93,6 @@
                 android:resource="@xml/widget_info_calendar" />
         </receiver>
 
-        <service
-            android:name=".data.DoomusNotificationListener"
-            android:exported="false"
-            android:label="@string/notification_listener_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
     </application>
 
 </manifest>

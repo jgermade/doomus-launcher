@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.doomus.launcher.data.NotificationBadgeStore
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.ui.LauncherScreen
 import com.doomus.launcher.ui.theme.DoomusTheme
@@ -19,7 +18,6 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -27,7 +25,6 @@ class MainActivity : ComponentActivity() {
 
     private val homeReturnEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
     private val statusMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    private val notificationAccessGranted = MutableStateFlow(false)
     private var wasStopped = false
 
     private val bindWidgetLauncher = registerForActivityResult(
@@ -90,18 +87,15 @@ class MainActivity : ComponentActivity() {
 
         val app = application as DoomusApplication
         app.iconCache.updateDensity(resources.displayMetrics.densityDpi)
-        notificationAccessGranted.value = NotificationBadgeStore.isListenerEnabled(this)
 
         setContent {
             val uiState by app.launcherController.uiState.collectAsStateWithLifecycle()
-            val hasNotificationAccess by notificationAccessGranted.collectAsStateWithLifecycle()
             DoomusTheme(accentColor = Color(uiState.appearance.accentColor)) {
                 LauncherScreen(
                     controller = app.launcherController,
                     iconCache = app.iconCache,
                     widgetHostController = app.widgetHostController,
                     iconPackManager = app.iconPackManager,
-                    isNotificationAccessGranted = hasNotificationAccess,
                     onRequestAddWidget = { providerInfo, desiredPlacement, onError ->
                         app.widgetHostController.beginAddWidget(
                             activity = this,
@@ -148,11 +142,6 @@ class MainActivity : ComponentActivity() {
             // Returned from another app: snap cleanly back to Dock if enabled.
             homeReturnEvents.tryEmit(false)
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        notificationAccessGranted.value = NotificationBadgeStore.isListenerEnabled(this)
     }
 
     override fun onNewIntent(intent: Intent) {

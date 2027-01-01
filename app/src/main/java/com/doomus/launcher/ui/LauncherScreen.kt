@@ -128,7 +128,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.data.IconPackManager
-import com.doomus.launcher.data.NotificationBadgeStore
 import com.doomus.launcher.data.NotificationShadeHelper
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.model.CellBounds
@@ -176,7 +175,6 @@ fun LauncherScreen(
     iconCache: IconCache<ImageBitmap>,
     widgetHostController: WidgetHostController,
     iconPackManager: IconPackManager? = null,
-    isNotificationAccessGranted: Boolean = false,
     onRequestAddWidget: (
         providerInfo: AppWidgetProviderInfo,
         desiredPlacement: Placement,
@@ -1965,15 +1963,11 @@ fun LauncherScreen(
                         general = uiState.general,
                         appearance = appearance,
                         iconPackManager = iconPackManager,
-                        isNotificationAccessGranted = isNotificationAccessGranted,
                         listState = settingsListState,
                         onSelectSection = { settingsSection = it },
                         onUpdateGeneral = controller::updateGeneralSettings,
                         onUpdateAppearance = controller::updateAppearance,
                         onResetAppearance = controller::resetAppearance,
-                        onOpenNotificationAccess = {
-                            NotificationBadgeStore.openListenerSettings(context)
-                        },
                         onExportBackup = onRequestExportBackup,
                         onImportBackup = onRequestImportBackup,
                         onClose = { isSettingsOpen = false },
