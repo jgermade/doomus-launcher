@@ -114,12 +114,23 @@ object PinnedPanelOperations {
             }
         }
 
-        val sortedDrawer = (validDrawerGroups + standaloneDrawerApps).sortedWith(drawerComparator)
+        val (positionedGroups, anchoredGroups) = validDrawerGroups.partition {
+            it.drawerPosition != null
+        }
+
+        val sortedBase = (anchoredGroups + standaloneDrawerApps)
+            .sortedWith(drawerComparator)
+            .toMutableList()
+
+        for (group in positionedGroups.sortedBy { it.drawerPosition }) {
+            val targetIdx = (group.drawerPosition ?: sortedBase.size).coerceIn(0, sortedBase.size)
+            sortedBase.add(targetIdx, group)
+        }
 
         return ReconciledPanel(
             pinnedRows = clampedRows,
             pinnedSlots = reconciledPinned,
-            drawerItems = sortedDrawer,
+            drawerItems = sortedBase,
         )
     }
 
@@ -215,6 +226,75 @@ object PinnedPanelOperations {
         }
 
         return slots to drawerGroups
+    }
+
+    /**
+     * Moves an existing drawer group [groupId] to [targetDrawerIndex] inside the drawer list,
+     * updating explicit [Item.Group.drawerPosition] values so the group remains at the user-chosen
+     * slot across reconciliations.
+     */
+    fun moveDrawerGroup(
+        panel: ReconciledPanel,
+        groupId: String,
+        targetDrawerIndex: Int,
+    ): Pair<List<Item?>, List<Item.Group>> {
+        val items = panel.drawerItems.toMutableList()
+        val fromIndex = items.indexOfFirst { it is Item.Group && it.id == groupId }
+        if (fromIndex == -1) return panel.pinnedSlots to panel.drawerGroups
+
+        val clampedTarget = targetDrawerIndex.coerceIn(0, items.lastIndex)
+        if (fromIndex == clampedTarget) return panel.pinnedSlots to panel.drawerGroups
+
+        val moved = (items.removeAt(fromIndex) as Item.Group)
+        items.add(clampedTarget, moved)
+
+        val updatedGroups = items.mapIndexedNotNull { idx, item ->
+            if (item is Item.Group) {
+                if (item.id == groupId || item.drawerPosition != null) {
+                    item.copy(drawerPosition = idx)
+                } else {
+                    item
+                }
+            } else {
+                null
+            }
+        }
+        return panel.pinnedSlots to updatedGroups
+    }
+
+    /**
+     * Unpins the item at [slotIndex] and, if it is a [Item.Group], places it directly at
+     * [targetDrawerIndex] in the drawer below.
+     */
+    fun unpinSlotToDrawerIndex(
+        panel: ReconciledPanel,
+        slotIndex: Int,
+        targetDrawerIndex: Int,
+    ): Pair<List<Item?>, List<Item.Group>> {
+        val slots = panel.pinnedSlots.toMutableList()
+        if (slotIndex !in slots.indices) return slots to panel.drawerGroups
+        val item = slots[slotIndex] ?: return slots to panel.drawerGroups
+        slots[slotIndex] = null
+        if (item !is Item.Group) {
+            return slots to panel.drawerGroups
+        }
+        val items = panel.drawerItems.toMutableList()
+        items.removeAll { it is Item.Group && it.id == item.id }
+        val clampedTarget = targetDrawerIndex.coerceIn(0, items.size)
+        items.add(clampedTarget, item.copy(drawerPosition = clampedTarget))
+
+        val updatedGroups = items.mapIndexedNotNull { idx, entry ->
+            if (entry is Item.Group) {
+                if (entry.id == item.id || entry.drawerPosition != null) {
+                    entry.copy(drawerPosition = idx)
+                } else {
+                    entry
+                }
+            } else {
+                null
+            }
+        }
+        return slots to updatedGroups
     }
 
     /**

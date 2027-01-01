@@ -20,6 +20,7 @@ sealed interface Item {
         val name: String,
         val apps: List<ComponentKey>,
         val anchorKey: ComponentKey? = null,
+        val drawerPosition: Int? = null,
     ) : Item
 }
 

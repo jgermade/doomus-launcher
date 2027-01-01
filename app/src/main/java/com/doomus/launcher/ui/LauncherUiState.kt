@@ -334,6 +334,42 @@ class LauncherController(
         mutatePinned { panel -> PinnedPanelOperations.unpinSlot(panel, slotIndex) }
     }
 
+    fun moveDrawerGroup(groupId: String, targetVisibleIndex: Int) {
+        val visibleItems = uiState.value.drawerItems
+        val allItems = uiState.value.allDrawerItems
+        val resolvedTarget = if (visibleItems.size == allItems.size) {
+            targetVisibleIndex
+        } else {
+            val anchorItem = visibleItems.getOrNull(targetVisibleIndex)
+            if (anchorItem != null) {
+                allItems.indexOf(anchorItem).takeIf { it >= 0 } ?: allItems.lastIndex
+            } else {
+                allItems.lastIndex
+            }
+        }
+        mutatePinned { panel ->
+            PinnedPanelOperations.moveDrawerGroup(panel, groupId, resolvedTarget)
+        }
+    }
+
+    fun unpinSlotToDrawerIndex(slotIndex: Int, targetVisibleIndex: Int) {
+        val visibleItems = uiState.value.drawerItems
+        val allItems = uiState.value.allDrawerItems
+        val resolvedTarget = if (visibleItems.size == allItems.size) {
+            targetVisibleIndex
+        } else {
+            val anchorItem = visibleItems.getOrNull(targetVisibleIndex)
+            if (anchorItem != null) {
+                allItems.indexOf(anchorItem).takeIf { it >= 0 } ?: allItems.size
+            } else {
+                allItems.size
+            }
+        }
+        mutatePinned { panel ->
+            PinnedPanelOperations.unpinSlotToDrawerIndex(panel, slotIndex, resolvedTarget)
+        }
+    }
+
     fun groupIntoPinnedSlot(draggedApp: Item.App, fromPinnedSlot: Int?, targetSlot: Int) {
         mutatePinned { panel ->
             PinnedPanelOperations.groupIntoPinnedSlot(

@@ -259,4 +259,65 @@ class PinnedPanelOperationsTest {
         )
         assertEquals(listOf(null, null, Item.App(alpha.key), null), rePinnedSlots)
     }
+
+    @Test
+    fun moveDrawerGroup_andUnpinGroupToDrawerIndex_persistExactDrawerPositions() {
+        val alpha = info("a", "Alpha")
+        val beta = info("b", "Beta")
+        val gamma = info("c", "Gamma")
+        val notes = info("n", "Notes")
+        val whatsapp = info("w", "WhatsApp")
+        val zeta = info("z", "Zeta")
+        val allApps = listOf(alpha, beta, gamma, notes, whatsapp, zeta)
+
+        val initial = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(null, null, null, null),
+            drawerGroups = emptyList(),
+            installedApps = allApps,
+        )
+
+        // Create group on WhatsApp (anchors at index 3: Beta, Gamma, Notes, [Group], Zeta)
+        val (slots1, groups1) = PinnedPanelOperations.groupIntoDrawerItem(
+            panel = initial,
+            draggedApp = Item.App(alpha.key),
+            fromPinnedSlot = null,
+            targetItem = Item.App(whatsapp.key),
+            groupId = "g-wa",
+            defaultName = "Chat",
+        )
+        val createdPanel = PinnedPanelOperations.reconcile(1, slots1, groups1, allApps)
+        assertEquals(3, createdPanel.drawerItems.indexOfFirst { it is Item.Group })
+
+        // Move the drawer group to index 0 (very top of drawer)
+        val (slots2, groups2) = PinnedPanelOperations.moveDrawerGroup(createdPanel, "g-wa", 0)
+        val movedTop = PinnedPanelOperations.reconcile(1, slots2, groups2, allApps)
+        assertEquals(0, movedTop.drawerItems.indexOfFirst { it is Item.Group })
+        assertEquals(0, movedTop.drawerGroups.single().drawerPosition)
+
+        // Move the drawer group to index 2 (between Gamma and Notes)
+        val (slots3, groups3) = PinnedPanelOperations.moveDrawerGroup(movedTop, "g-wa", 2)
+        val movedMid = PinnedPanelOperations.reconcile(1, slots3, groups3, allApps)
+        assertEquals(2, movedMid.drawerItems.indexOfFirst { it is Item.Group })
+        assertEquals(
+            listOf(Item.App(beta.key), Item.App(gamma.key)),
+            movedMid.drawerItems.take(2),
+        )
+
+        // Pin the group to slot 0, then unpin directly to drawer index 1
+        val (pinnedSlots, pinnedGroups) = PinnedPanelOperations.pinDrawerItemToSlot(
+            movedMid,
+            movedMid.drawerGroups.single(),
+            targetSlot = 0,
+        )
+        val pinnedPanel = PinnedPanelOperations.reconcile(1, pinnedSlots, pinnedGroups, allApps)
+        val (unpinnedSlots, unpinnedGroups) = PinnedPanelOperations.unpinSlotToDrawerIndex(
+            pinnedPanel,
+            slotIndex = 0,
+            targetDrawerIndex = 1,
+        )
+        val afterUnpin = PinnedPanelOperations.reconcile(1, unpinnedSlots, unpinnedGroups, allApps)
+        assertNull(afterUnpin.pinnedSlots[0])
+        assertEquals(1, afterUnpin.drawerItems.indexOfFirst { it is Item.Group })
+    }
 }

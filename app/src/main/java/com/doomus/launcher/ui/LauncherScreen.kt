@@ -286,6 +286,7 @@ fun LauncherScreen(
     val groupCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     var dividerCenterYPx by remember { mutableFloatStateOf(0f) }
     var panelGridBounds by remember { mutableStateOf(Rect.Zero) }
+    var panelGridCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var groupCardBounds by remember { mutableStateOf(Rect.Zero) }
     var openGroupAnchorRoot by remember { mutableStateOf<Offset?>(null) }
     var desktopGridBounds by remember { mutableStateOf(Rect.Zero) }
@@ -331,8 +332,9 @@ fun LauncherScreen(
         dragSession?.isDesktopDrag,
     ) {
         val session = dragSession ?: return@LaunchedEffect
-        if (session.isDesktopDrag) return@LaunchedEffect
         val candidate = session.dwellState.candidate ?: return@LaunchedEffect
+        if (session.isWidgetDrag) return@LaunchedEffect
+        if (session.isDesktopDrag && !candidate.isPinned) return@LaunchedEffect
         if (uiState.openGroupRef != null && !session.hideOriginGroupVisual) return@LaunchedEffect
 
         val remaining = DragTargetResolver.GROUP_HOVER_MS -
@@ -342,7 +344,10 @@ fun LauncherScreen(
         }
 
         val latest = dragSession ?: return@LaunchedEffect
-        if (latest.isDesktopDrag || latest.dwellState.candidate != candidate) {
+        if (latest.isWidgetDrag ||
+            (latest.isDesktopDrag && !candidate.isPinned) ||
+            latest.dwellState.candidate != candidate
+        ) {
             return@LaunchedEffect
         }
 
@@ -692,6 +697,13 @@ fun LauncherScreen(
             val drawerIdx = hitDrawer.index
             val targetItem = uiState.drawerItems[drawerIdx]
             val isSelf = originDrawerKey != null && itemStableKey(targetItem) == originDrawerKey
+            if (session.item is Item.Group) {
+                return if (isSelf) {
+                    PanelDropTarget.None to PanelDwellState()
+                } else {
+                    PanelDropTarget.DrawerSlot(drawerIdx) to PanelDwellState()
+                }
+            }
             if (!isSelf && session.item is Item.App && hitDrawer.isInGroupCore(x, y)) {
                 val key = PanelDwellKey(isPinned = false, index = drawerIdx)
                 val nextDwell = if (session.dwellState.candidate == key) {
@@ -722,10 +734,57 @@ fun LauncherScreen(
         return PanelDropTarget.None to PanelDwellState()
     }
 
+    fun resolveDockTargetForDesktopDrag(
+        session: DragSession,
+        x: Float,
+        y: Float,
+        nowMs: Long,
+    ): Pair<PanelDropTarget, PanelDwellState> {
+        if (session.isWidgetDrag) return PanelDropTarget.None to PanelDwellState()
+        val dockCols = uiState.appearance.gridColumns
+        val dockCells = pinnedCellBounds.values.filter { it.index in 0 until dockCols }
+        if (dockCells.isEmpty()) return PanelDropTarget.None to PanelDwellState()
+
+        val overDockBand = currentPanelTopPx > 0f && y >= currentPanelTopPx
+        val directHit = dockCells.firstOrNull { it.contains(x, y) }
+        val hitCell = directHit ?: if (overDockBand) {
+            dockCells.minByOrNull { kotlin.math.abs((it.left + it.right) / 2f - x) }
+        } else {
+            null
+        } ?: return PanelDropTarget.None to PanelDwellState()
+
+        val slotIdx = hitCell.index
+        if (slotIdx !in uiState.pinnedSlots.indices) {
+            return PanelDropTarget.None to PanelDwellState()
+        }
+        val sourcePinnedSlot = (session.origin as? DragOrigin.PanelToDesktop)?.sourcePinnedSlot
+        val existing = uiState.pinnedSlots[slotIdx]
+        if (slotIdx == sourcePinnedSlot || existing == null) {
+            return PanelDropTarget.PinnedSlot(slotIdx) to PanelDwellState()
+        }
+        val canGroup = session.item is Item.App && directHit != null && hitCell.isInGroupCore(x, y)
+        if (!canGroup) {
+            return PanelDropTarget.PinnedSlot(slotIdx) to PanelDwellState()
+        }
+        val key = PanelDwellKey(isPinned = true, index = slotIdx)
+        val nextDwell = if (session.dwellState.candidate == key) {
+            session.dwellState
+        } else {
+            PanelDwellState(candidate = key, enteredAtMs = nowMs)
+        }
+        val armed = (nowMs - nextDwell.enteredAtMs).coerceAtLeast(0L) >= DragTargetResolver.GROUP_HOVER_MS
+        return PanelDropTarget.PinnedGroupCandidate(
+            slotIndex = slotIdx,
+            isExistingGroup = existing is Item.Group,
+            armed = armed,
+        ) to nextDwell
+    }
+
     fun transitionDragToDesktop(current: DragSession, nextPos: Offset) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         val sourcePinned = (current.origin as? DragOrigin.Pinned)?.slotIndex
         val sourceDrawer = (current.origin as? DragOrigin.Drawer)?.itemKey
+        val sourceGroupId = (current.origin as? DragOrigin.DetachedFromGroup)?.sourceGroupId
         val (preview, full) = computeDesktopPreview(
             pointerRoot = nextPos,
             widthCells = 1,
@@ -736,6 +795,7 @@ fun LauncherScreen(
             origin = DragOrigin.PanelToDesktop(
                 sourcePinnedSlot = sourcePinned,
                 sourceDrawerKey = sourceDrawer,
+                sourceGroupId = sourceGroupId,
             ),
             pointerRoot = nextPos,
             panelTarget = PanelDropTarget.None,
@@ -746,7 +806,12 @@ fun LauncherScreen(
             edgeFlipDirection = resolveEdgeDirection(nextPos.x),
         )
         if (panelState.targetValue != PanelDetent.Closed) {
-            scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
+            scope.launch {
+                if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0) {
+                    gridState.scrollToItem(0)
+                }
+                panelState.animateTo(PanelDetent.Closed, panelSnapSpec)
+            }
         }
     }
 
@@ -755,8 +820,27 @@ fun LauncherScreen(
         val openGroup = uiState.openGroup
         val now = SystemClock.uptimeMillis()
 
-        // Case 0: Active drag on the Desktop.
+        // Case 0: Active drag on the Desktop (also allows returning apps/groups down into the Dock).
         if (current.isDesktopDrag) {
+            val (dockTarget, dockDwell) = resolveDockTargetForDesktopDrag(
+                session = current,
+                x = nextPos.x,
+                y = nextPos.y,
+                nowMs = now,
+            )
+            if (dockTarget != PanelDropTarget.None) {
+                dragSession = current.copy(
+                    pointerRoot = nextPos,
+                    panelTarget = dockTarget,
+                    dwellState = dockDwell,
+                    hoveringRemoveZone = false,
+                    desktopPreviewPlacement = null,
+                    desktopPageFull = false,
+                    edgeFlipDirection = null,
+                )
+                return
+            }
+
             val isExistingDesktop = current.origin is DragOrigin.Desktop
             val overRemove = isExistingDesktop &&
                 removeZoneBounds != Rect.Zero &&
@@ -774,6 +858,8 @@ fun LauncherScreen(
             }
             dragSession = current.copy(
                 pointerRoot = nextPos,
+                panelTarget = PanelDropTarget.None,
+                dwellState = PanelDwellState(),
                 hoveringRemoveZone = overRemove,
                 desktopPreviewPlacement = preview,
                 desktopPageFull = full,
@@ -903,9 +989,83 @@ fun LauncherScreen(
 
         when (val origin = session.origin) {
             is DragOrigin.PanelToDesktop -> {
-                val placement = session.desktopPreviewPlacement
-                if (placement != null) {
-                    controller.addDesktopShortcut(session.item, placement)
+                when (val target = session.panelTarget) {
+                    is PanelDropTarget.PinnedGroupCandidate -> {
+                        when {
+                            origin.sourceGroupId != null && draggedApp != null -> {
+                                if (target.armed) {
+                                    controller.moveAppFromGroupToPinnedGroup(
+                                        sourceGroupId = origin.sourceGroupId,
+                                        appKey = draggedApp.key,
+                                        targetPinnedSlot = target.slotIndex,
+                                    )
+                                } else {
+                                    controller.removeAppFromGroup(
+                                        groupId = origin.sourceGroupId,
+                                        appKey = draggedApp.key,
+                                        targetPinnedSlot = target.slotIndex,
+                                    )
+                                }
+                            }
+
+                            origin.sourcePinnedSlot != null -> {
+                                if (target.armed && draggedApp != null) {
+                                    controller.groupIntoPinnedSlot(
+                                        draggedApp = draggedApp,
+                                        fromPinnedSlot = origin.sourcePinnedSlot,
+                                        targetSlot = target.slotIndex,
+                                    )
+                                } else {
+                                    controller.moveOrSwapPinned(
+                                        fromSlot = origin.sourcePinnedSlot,
+                                        toSlot = target.slotIndex,
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                if (target.armed && draggedApp != null) {
+                                    controller.groupIntoPinnedSlot(
+                                        draggedApp = draggedApp,
+                                        fromPinnedSlot = null,
+                                        targetSlot = target.slotIndex,
+                                    )
+                                } else {
+                                    controller.pinDrawerItemToSlot(session.item, target.slotIndex)
+                                }
+                            }
+                        }
+                    }
+
+                    is PanelDropTarget.PinnedSlot -> {
+                        when {
+                            origin.sourceGroupId != null && draggedApp != null -> {
+                                controller.removeAppFromGroup(
+                                    groupId = origin.sourceGroupId,
+                                    appKey = draggedApp.key,
+                                    targetPinnedSlot = target.slotIndex,
+                                )
+                            }
+
+                            origin.sourcePinnedSlot != null -> {
+                                controller.moveOrSwapPinned(
+                                    fromSlot = origin.sourcePinnedSlot,
+                                    toSlot = target.slotIndex,
+                                )
+                            }
+
+                            else -> {
+                                controller.pinDrawerItemToSlot(session.item, target.slotIndex)
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val placement = session.desktopPreviewPlacement
+                        if (placement != null) {
+                            controller.addDesktopShortcut(session.item, placement)
+                        }
+                    }
                 }
                 if (session.hideOriginGroupVisual) {
                     controller.closeGroup()
@@ -920,7 +1080,24 @@ fun LauncherScreen(
             }
 
             is DragOrigin.Desktop -> {
+                val dockTarget = session.panelTarget
                 when {
+                    !session.isWidgetDrag && dockTarget is PanelDropTarget.PinnedGroupCandidate -> {
+                        if (dockTarget.armed && draggedApp != null) {
+                            controller.groupIntoPinnedSlot(
+                                draggedApp = draggedApp,
+                                fromPinnedSlot = null,
+                                targetSlot = dockTarget.slotIndex,
+                            )
+                        } else {
+                            controller.pinDrawerItemToSlot(session.item, dockTarget.slotIndex)
+                        }
+                    }
+
+                    !session.isWidgetDrag && dockTarget is PanelDropTarget.PinnedSlot -> {
+                        controller.pinDrawerItemToSlot(session.item, dockTarget.slotIndex)
+                    }
+
                     session.hoveringRemoveZone -> {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         controller.removeDesktopItem(origin.desktopIndex)
@@ -974,6 +1151,10 @@ fun LauncherScreen(
                             }
                         }
 
+                        is PanelDropTarget.DrawerSlot -> {
+                            controller.unpinSlotToDrawerIndex(origin.slotIndex, target.drawerIndex)
+                        }
+
                         PanelDropTarget.UnpinToDrawer -> {
                             controller.unpinSlot(origin.slotIndex)
                         }
@@ -1007,6 +1188,13 @@ fun LauncherScreen(
 
                         is PanelDropTarget.PinnedSlot -> {
                             controller.pinDrawerItemToSlot(session.item, target.slotIndex)
+                        }
+
+                        is PanelDropTarget.DrawerSlot -> {
+                            val draggedGroup = session.item as? Item.Group
+                            if (draggedGroup != null) {
+                                controller.moveDrawerGroup(draggedGroup.id, target.drawerIndex)
+                            }
                         }
 
                         is PanelDropTarget.DrawerGroupCandidate -> {
@@ -1078,6 +1266,7 @@ fun LauncherScreen(
                             }
                         }
 
+                        is PanelDropTarget.DrawerSlot,
                         PanelDropTarget.UnpinToDrawer,
                         PanelDropTarget.None,
                         -> {
@@ -1930,6 +2119,11 @@ fun LauncherScreen(
                     // disposes the pointerInput scope or cancels the drag.
                     val isDraggingInPanel = dragSession != null && !isDesktopDrag
                     val panelTarget = dragSession?.panelTarget ?: PanelDropTarget.None
+                    val isDockDropFromDesktop = dragSession != null &&
+                        isDesktopDrag &&
+                        dragSession?.isWidgetDrag == false &&
+                        (panelTarget is PanelDropTarget.PinnedSlot ||
+                            panelTarget is PanelDropTarget.PinnedGroupCandidate)
                     val currentPinnedExtraAlpha by rememberUpdatedState(pinnedExtraAlpha)
                     val currentAlphabeticalAlpha by rememberUpdatedState(alphabeticalDrawerAlpha)
                     val currentPanelColumns by rememberUpdatedState(panelColumns)
@@ -1945,6 +2139,7 @@ fun LauncherScreen(
                             .fillMaxWidth()
                             .weight(1f)
                             .onGloballyPositioned { coords ->
+                                panelGridCoords = coords
                                 panelGridBounds = coords.boundsInRoot()
                             }
                             .pointerInput(Unit) {
@@ -2042,6 +2237,12 @@ fun LauncherScreen(
                                     },
                                     onDrag = { change, dragAmount ->
                                         val queued = pendingDrag
+                                        val coords = panelGridCoords
+                                        val liveRootPos = if (coords != null && coords.isAttached) {
+                                            coords.localToRoot(change.position)
+                                        } else {
+                                            null
+                                        }
                                         if (queued != null) {
                                             change.consume()
                                             pendingAccumulated += dragAmount
@@ -2053,13 +2254,21 @@ fun LauncherScreen(
                                                 activeGridDrag = true
                                                 val delta = pendingAccumulated
                                                 pendingAccumulated = Offset.Zero
-                                                updateDragPointer(delta)
+                                                if (liveRootPos != null) {
+                                                    updateDragPointerToRoot(liveRootPos)
+                                                } else {
+                                                    updateDragPointer(delta)
+                                                }
                                             }
                                             return@detectDragGesturesAfterLongPress
                                         }
                                         if (!activeGridDrag) return@detectDragGesturesAfterLongPress
                                         change.consume()
-                                        updateDragPointer(dragAmount)
+                                        if (liveRootPos != null) {
+                                            updateDragPointerToRoot(liveRootPos)
+                                        } else {
+                                            updateDragPointer(dragAmount)
+                                        }
                                     },
                                     onDragEnd = {
                                         if (pendingDrag != null) {
@@ -2107,20 +2316,22 @@ fun LauncherScreen(
                                 onDispose { pinnedCellBounds.remove(slotIndex) }
                             }
 
-                            val isDropTarget = isDraggingInPanel && (
+                            val slotAcceptsDropVisual = isDraggingInPanel ||
+                                (isDockRow && isDockDropFromDesktop)
+                            val isDropTarget = slotAcceptsDropVisual && (
                                 (panelTarget is PanelDropTarget.PinnedSlot && panelTarget.slotIndex == slotIndex) ||
                                     (panelTarget is PanelDropTarget.PinnedGroupCandidate &&
                                         panelTarget.slotIndex == slotIndex &&
                                         !panelTarget.armed)
                                 )
-                            val isGroupArmed = isDraggingInPanel &&
+                            val isGroupArmed = slotAcceptsDropVisual &&
                                 panelTarget is PanelDropTarget.PinnedGroupCandidate &&
                                 panelTarget.slotIndex == slotIndex &&
                                 panelTarget.armed
 
                             if (slotItem == null) {
                                 EmptyPinnedSlotTile(
-                                    isDragging = isDraggingInPanel,
+                                    isDragging = slotAcceptsDropVisual,
                                     isDropTarget = isDropTarget,
                                     showSubtleOutline = false,
                                     iconSize = iconSizeDp,
@@ -2233,6 +2444,10 @@ fun LauncherScreen(
                                     is DragOrigin.PanelToDesktop -> origin.sourceDrawerKey == stableKey
                                     else -> false
                                 }
+                                val isReorderTarget = isDraggingInPanel &&
+                                    !isDragged &&
+                                    panelTarget is PanelDropTarget.DrawerSlot &&
+                                    panelTarget.drawerIndex == drawerIndex
                                 val isGroupArmed = isDraggingInPanel &&
                                     panelTarget is PanelDropTarget.DrawerGroupCandidate &&
                                     panelTarget.drawerIndex == drawerIndex &&
@@ -2248,7 +2463,7 @@ fun LauncherScreen(
                                     iconCache = iconCache,
                                     cacheVersion = cacheVersion,
                                     isBeingDragged = isDragged,
-                                    isReorderTarget = false,
+                                    isReorderTarget = isReorderTarget,
                                     isGroupArmed = isGroupArmed,
                                     showLabel = true,
                                     iconSize = iconSizeDp,

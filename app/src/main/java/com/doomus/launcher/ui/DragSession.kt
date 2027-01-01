@@ -26,6 +26,7 @@ sealed interface DragOrigin {
     data class PanelToDesktop(
         val sourcePinnedSlot: Int? = null,
         val sourceDrawerKey: String? = null,
+        val sourceGroupId: String? = null,
     ) : DragOrigin
 
     /**
@@ -54,6 +55,11 @@ sealed interface PanelDropTarget {
     data object None : PanelDropTarget
 
     data class PinnedSlot(val slotIndex: Int) : PanelDropTarget
+
+    /**
+     * Target slot inside the alphabetical drawer when repositioning an [Item.Group].
+     */
+    data class DrawerSlot(val drawerIndex: Int) : PanelDropTarget
 
     data class PinnedGroupCandidate(
         val slotIndex: Int,
