@@ -167,193 +167,192 @@ fun GroupOverlay(
                 .offset { IntOffset(popupOffset.x, popupOffset.y) }
                 .widthIn(min = 240.dp, max = 312.dp)
                 .onSizeChanged { cardSize = it }
-                .onGloballyPositioned { coords ->
-                    onCardBoundsChanged(coords.boundsInRoot())
-                }
-                .graphicsLayer { alpha = if (cardSize == IntSize.Zero) 0f else 1f }
-                .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xF21A1E28))
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(26.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .padding(16.dp),
+                .graphicsLayer { alpha = if (cardSize == IntSize.Zero) 0f else 1f },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (editable) {
-                    BasicTextField(
-                        state = nameFieldState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        onKeyboardAction = {
-                            currentOnRenameGroup(nameFieldState.text.toString())
-                            focusManager.clearFocus()
-                        },
-                        decorator = { innerTextField ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0x22FFFFFF))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (nameFieldState.text.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.group_name_placeholder),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    Text(
-                        text = group.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+            if (editable) {
+                BasicTextField(
+                    state = nameFieldState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                        color = Color.White,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                    )
-                }
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    onKeyboardAction = {
+                        currentOnRenameGroup(nameFieldState.text.toString())
+                        focusManager.clearFocus()
+                    },
+                    decorator = { innerTextField ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (nameFieldState.text.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.group_name_placeholder),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White.copy(alpha = 0.45f),
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+            } else if (group.name.isNotBlank()) {
+                Text(
+                    text = group.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Host long-press drag on the persistent grid container so dragging an app out of
-            // the group card (or across grid recompositions) never cancels the pointer stream.
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                userScrollEnabled = dragSession == null,
+            // Rounded folder box containing strictly the group's icons.
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
                     .onGloballyPositioned { coords ->
-                        gridBoundsInRoot = coords.boundsInRoot()
+                        onCardBoundsChanged(coords.boundsInRoot())
                     }
-                    .pointerInput(group.id, editable) {
-                        if (!editable) return@pointerInput
-                        var activeDrag = false
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { localOffset ->
-                                val rootPos = Offset(
-                                    x = gridBoundsInRoot.left + localOffset.x,
-                                    y = gridBoundsInRoot.top + localOffset.y,
-                                )
-                                val hit = localCellBounds.values.firstOrNull {
-                                    it.contains(rootPos.x, rootPos.y)
-                                }
-                                val appKey = hit?.let { currentGroup.apps.getOrNull(it.index) }
-                                if (hit != null && appKey != null) {
-                                    activeDrag = true
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnStartGroupAppDrag(hit.index, appKey, rootPos)
-                                } else {
-                                    activeDrag = false
-                                }
-                            },
-                            onDrag = { change, dragAmount ->
-                                if (!activeDrag) return@detectDragGesturesAfterLongPress
-                                change.consume()
-                                currentOnDragMove(dragAmount)
-                            },
-                            onDragEnd = {
-                                if (activeDrag) {
-                                    activeDrag = false
-                                    currentOnDragEnd()
-                                }
-                            },
-                            onDragCancel = {
-                                if (activeDrag) {
-                                    activeDrag = false
-                                    currentOnDragCancel()
-                                }
-                            },
-                        )
-                    },
-                contentPadding = PaddingValues(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(Color(0xF21A1E28))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(26.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(16.dp),
             ) {
-                itemsIndexed(
-                    items = group.apps,
-                    key = { _, key -> "${key.userSerial}/${key.packageName}/${key.className}" },
-                ) { index, appKey ->
-                    val label = appsByKey[appKey]?.label ?: appKey.packageName
-                    val isDraggedFromHere =
-                        (dragSession?.origin as? DragOrigin.Group)?.let {
-                            it.groupId == group.id && it.appIndex == index
-                        } == true
-                    val isDropTarget = dragSession != null && dragSession.groupDropIndex == index
-
-                    DisposableEffect(index) {
-                        onDispose { localCellBounds.remove(index) }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                val rect = coords.boundsInRoot()
-                                val bounds = CellBounds(
-                                    index = index,
-                                    left = rect.left,
-                                    top = rect.top,
-                                    right = rect.right,
-                                    bottom = rect.bottom,
-                                )
-                                localCellBounds[index] = bounds
-                                onCellBoundsChanged(index, bounds)
-                            }
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isDropTarget) Color(0x3358A6FF) else Color.Transparent,
-                            )
-                            .graphicsLayer { alpha = if (isDraggedFromHere) 0.25f else 1f }
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    if (currentDragSession == null) {
-                                        onAppClick(appKey)
+                // Host long-press drag on the persistent grid container so dragging an app out of
+                // the group card (or across grid recompositions) never cancels the pointer stream.
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    userScrollEnabled = dragSession == null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .onGloballyPositioned { coords ->
+                            gridBoundsInRoot = coords.boundsInRoot()
+                        }
+                        .pointerInput(group.id, editable) {
+                            if (!editable) return@pointerInput
+                            var activeDrag = false
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { localOffset ->
+                                    val rootPos = Offset(
+                                        x = gridBoundsInRoot.left + localOffset.x,
+                                        y = gridBoundsInRoot.top + localOffset.y,
+                                    )
+                                    val hit = localCellBounds.values.firstOrNull {
+                                        it.contains(rootPos.x, rootPos.y)
+                                    }
+                                    val appKey = hit?.let { currentGroup.apps.getOrNull(it.index) }
+                                    if (hit != null && appKey != null) {
+                                        activeDrag = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        currentOnStartGroupAppDrag(hit.index, appKey, rootPos)
+                                    } else {
+                                        activeDrag = false
+                                    }
+                                },
+                                onDrag = { change, dragAmount ->
+                                    if (!activeDrag) return@detectDragGesturesAfterLongPress
+                                    change.consume()
+                                    currentOnDragMove(dragAmount)
+                                },
+                                onDragEnd = {
+                                    if (activeDrag) {
+                                        activeDrag = false
+                                        currentOnDragEnd()
+                                    }
+                                },
+                                onDragCancel = {
+                                    if (activeDrag) {
+                                        activeDrag = false
+                                        currentOnDragCancel()
                                     }
                                 },
                             )
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        CachedAppIcon(
-                            key = appKey,
-                            contentDescription = label,
-                            iconCache = iconCache,
-                            cacheVersion = cacheVersion,
-                            size = 50.dp,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
+                        },
+                    contentPadding = PaddingValues(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(
+                        items = group.apps,
+                        key = { _, key -> "${key.userSerial}/${key.packageName}/${key.className}" },
+                    ) { index, appKey ->
+                        val label = appsByKey[appKey]?.label ?: appKey.packageName
+                        val isDraggedFromHere =
+                            (dragSession?.origin as? DragOrigin.Group)?.let {
+                                it.groupId == group.id && it.appIndex == index
+                            } == true
+                        val isDropTarget = dragSession != null && dragSession.groupDropIndex == index
+
+                        DisposableEffect(index) {
+                            onDispose { localCellBounds.remove(index) }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    val bounds = CellBounds(
+                                        index = index,
+                                        left = rect.left,
+                                        top = rect.top,
+                                        right = rect.right,
+                                        bottom = rect.bottom,
+                                    )
+                                    localCellBounds[index] = bounds
+                                    onCellBoundsChanged(index, bounds)
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isDropTarget) Color(0x3358A6FF) else Color.Transparent,
+                                )
+                                .graphicsLayer { alpha = if (isDraggedFromHere) 0.25f else 1f }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        if (currentDragSession == null) {
+                                            onAppClick(appKey)
+                                        }
+                                    },
+                                )
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CachedAppIcon(
+                                key = appKey,
+                                contentDescription = label,
+                                iconCache = iconCache,
+                                cacheVersion = cacheVersion,
+                                size = 50.dp,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }
