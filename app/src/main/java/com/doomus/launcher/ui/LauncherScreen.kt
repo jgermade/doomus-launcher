@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -367,6 +368,20 @@ fun LauncherScreen(
             }
             if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0) {
                 gridState.animateScrollToItem(0)
+            }
+        }
+    }
+
+    // Close search automatically if the user dismisses the soft keyboard after it was shown.
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    var sawImeVisibleDuringSearch by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isSearchActive, isImeVisible) {
+        when {
+            !uiState.isSearchActive -> sawImeVisibleDuringSearch = false
+            isImeVisible -> sawImeVisibleDuringSearch = true
+            sawImeVisibleDuringSearch -> {
+                sawImeVisibleDuringSearch = false
+                controller.closeSearch()
             }
         }
     }
