@@ -1,5 +1,15 @@
 <resources>
     <string name="app_name">Doomus</string>
     <string name="no_apps_found">No launchable apps found</string>
+    <string name="no_search_results">No matching apps</string>
     <string name="launch_error">Unable to launch %1$s</string>
+    <string name="search_placeholder">Search apps</string>
+    <string name="clear_search">Clear search</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_widgets">Widgets</string>
+    <string name="widgets_placeholder_title">Widgets</string>
+    <string name="widgets_placeholder_body">Widget picker will be added in Phase 3.</string>
+    <string name="group_name_placeholder">Group name</string>
+    <string name="close_group">Close group</string>
+    <string name="drag_handle_description">Drag panel handle</string>
 </resources>

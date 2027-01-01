@@ -96,11 +96,11 @@ sealed interface DesktopItem {
 - [x] Bounded memory icon cache with background loading and invalidation
 
 ### Phase 1: Unified panel
-- [ ] Panel driven by `anchoredDraggable`
-- [ ] Drag-to-reorder items
-- [ ] Create, edit, and dissolve groups by dragging
-- [ ] Search bar
-- [ ] Persist panel order with DataStore + `kotlinx.serialization`
+- [x] Panel driven by `anchoredDraggable`
+- [x] Drag-to-reorder items
+- [x] Create, edit, and dissolve groups by dragging
+- [x] Search bar
+- [x] Persist panel order with DataStore + `kotlinx.serialization`
 
 **Exit criterion:** grouping and reordering feel reliable, with no accidental groups.
 

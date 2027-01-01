@@ -1,0 +1,74 @@
+package com.doomus.launcher.data
+
+import android.content.Context
+import androidx.datastore.core.CorruptionException
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.core.Serializer
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.dataStoreFile
+import com.doomus.launcher.model.Item
+import com.doomus.launcher.model.LauncherLayout
+import java.io.InputStream
+import java.io.OutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+object LauncherLayoutSerializer : Serializer<LauncherLayout> {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    override val defaultValue: LauncherLayout = LauncherLayout()
+
+    override suspend fun readFrom(input: InputStream): LauncherLayout {
+        val text = input.readBytes().decodeToString()
+        if (text.isBlank()) return defaultValue
+        return try {
+            json.decodeFromString<LauncherLayout>(text)
+        } catch (e: SerializationException) {
+            throw CorruptionException("Unable to deserialize LauncherLayout", e)
+        }
+    }
+
+    override suspend fun writeTo(t: LauncherLayout, output: OutputStream) {
+        output.write(json.encodeToString(t).encodeToByteArray())
+    }
+}
+
+class LayoutRepository(
+    private val dataStore: DataStore<LauncherLayout>,
+) {
+    val layout: Flow<LauncherLayout> = dataStore.data
+
+    suspend fun setPanelItems(items: List<Item>) {
+        dataStore.updateData { current ->
+            current.copy(panelItems = items)
+        }
+    }
+
+    suspend fun updatePanelItems(transform: (List<Item>) -> List<Item>) {
+        dataStore.updateData { current ->
+            current.copy(panelItems = transform(current.panelItems))
+        }
+    }
+
+    companion object {
+        private const val DATA_STORE_FILE_NAME = "doomus_layout.json"
+
+        fun create(context: Context, scope: CoroutineScope): LayoutRepository {
+            val dataStore = DataStoreFactory.create(
+                serializer = LauncherLayoutSerializer,
+                corruptionHandler = ReplaceFileCorruptionHandler { LauncherLayout() },
+                scope = scope,
+                produceFile = { context.dataStoreFile(DATA_STORE_FILE_NAME) },
+            )
+            return LayoutRepository(dataStore)
+        }
+    }
+}

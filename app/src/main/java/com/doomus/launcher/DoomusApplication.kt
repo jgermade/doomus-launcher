@@ -7,6 +7,8 @@ import com.doomus.launcher.data.AppRepository
 import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.data.LauncherAppsSource
 import com.doomus.launcher.data.LauncherIconLoader
+import com.doomus.launcher.data.LayoutRepository
+import com.doomus.launcher.ui.LauncherController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +23,12 @@ class DoomusApplication : Application() {
     lateinit var appRepository: AppRepository
         private set
 
+    lateinit var layoutRepository: LayoutRepository
+        private set
+
+    lateinit var launcherController: LauncherController
+        private set
+
     override fun onCreate() {
         super.onCreate()
         val densityDpi = resources.displayMetrics.densityDpi
@@ -33,6 +41,15 @@ class DoomusApplication : Application() {
             onPackageInvalidated = { packageName, userSerial ->
                 iconCache.invalidatePackage(packageName, userSerial)
             },
+            scope = applicationScope,
+        )
+        layoutRepository = LayoutRepository.create(
+            context = this,
+            scope = applicationScope,
+        )
+        launcherController = LauncherController(
+            appRepository = appRepository,
+            layoutRepository = layoutRepository,
             scope = applicationScope,
         )
     }
