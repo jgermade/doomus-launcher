@@ -2263,7 +2263,7 @@ fun LauncherScreen(
                         state = gridState,
                         columns = GridCells.Fixed(panelColumns),
                         userScrollEnabled = dragSession == null &&
-                            appContextMenu == null &&
+                            (appContextMenu == null || contextMenuFingerDown) &&
                             !isResizingDivider &&
                             openProgress > 0.25f,
                         modifier = Modifier
@@ -2416,7 +2416,6 @@ fun LauncherScreen(
                                             pendingDrag = null
                                             pendingAccumulated = Offset.Zero
                                             contextMenuFingerDown = false
-                                            appContextMenu = null
                                         }
                                         if (activeGridDrag) {
                                             activeGridDrag = false
