@@ -20,16 +20,20 @@ class LauncherIconLoader(
         context.getSystemService(UserManager::class.java)
 
     override fun load(key: ComponentKey, densityDpi: Int): ImageBitmap? {
-        val profile = userManager.getUserForSerialNumber(key.userSerial) ?: return null
-        val targetComponent = key.toComponentName()
-        val activityInfo = launcherApps
-            .getActivityList(key.packageName, profile)
-            .firstOrNull { it.componentName == targetComponent }
-            ?: return null
+        return try {
+            val profile = userManager.getUserForSerialNumber(key.userSerial) ?: return null
+            val targetComponent = key.toComponentName()
+            val activityInfo = launcherApps
+                .getActivityList(key.packageName, profile)
+                .firstOrNull { it.componentName == targetComponent }
+                ?: return null
 
-        val drawable = activityInfo.getBadgedIcon(densityDpi)
-        val sizePx = ((iconSizeDp * (densityDpi / 160f)).roundToInt()).coerceAtLeast(48)
-        return drawable.toBitmap(width = sizePx, height = sizePx).asImageBitmap()
+            val drawable = activityInfo.getBadgedIcon(densityDpi)
+            val sizePx = ((iconSizeDp * (densityDpi / 160f)).roundToInt()).coerceAtLeast(48)
+            drawable.toBitmap(width = sizePx, height = sizePx).asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
     }
 
     companion object {

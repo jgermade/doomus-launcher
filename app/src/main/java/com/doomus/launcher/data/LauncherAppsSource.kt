@@ -4,6 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.os.Handler
+import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
 import com.doomus.launcher.model.AppInfo
@@ -20,13 +22,20 @@ class LauncherAppsSource(
         context.getSystemService(LauncherApps::class.java)
     private val userManager: UserManager =
         context.getSystemService(UserManager::class.java)
+    private val mainHandler: Handler = Handler(Looper.getMainLooper())
     private val selfPackageName: String = context.packageName
 
     override fun loadAllApps(): List<AppInfo> {
         val result = mutableListOf<AppInfo>()
         for (profile in launcherApps.profiles) {
             val serial = userManager.getSerialNumberForUser(profile)
-            val activities = launcherApps.getActivityList(null, profile)
+            val activities = try {
+                launcherApps.getActivityList(null, profile)
+            } catch (_: SecurityException) {
+                emptyList()
+            } catch (_: RuntimeException) {
+                emptyList()
+            }
             for (activity in activities) {
                 if (activity.componentName.packageName == selfPackageName) continue
                 result += activity.toAppInfo(serial)
@@ -38,8 +47,14 @@ class LauncherAppsSource(
     override fun loadAppsForPackage(packageName: String, userSerial: Long): List<AppInfo> {
         if (packageName == selfPackageName) return emptyList()
         val profile = userManager.getUserForSerialNumber(userSerial) ?: return emptyList()
-        return launcherApps.getActivityList(packageName, profile)
-            .map { it.toAppInfo(userSerial) }
+        return try {
+            launcherApps.getActivityList(packageName, profile)
+                .map { it.toAppInfo(userSerial) }
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: RuntimeException) {
+            emptyList()
+        }
     }
 
     override fun launchApp(key: ComponentKey): Boolean {
@@ -55,6 +70,8 @@ class LauncherAppsSource(
         } catch (_: ActivityNotFoundException) {
             false
         } catch (_: SecurityException) {
+            false
+        } catch (_: RuntimeException) {
             false
         }
     }
@@ -115,14 +132,21 @@ class LauncherAppsSource(
             }
         }
 
-        launcherApps.registerCallback(callback)
+        // Explicitly bind the callback to the main Looper because observePackageChanges()
+        // is collected on Dispatchers.IO where Looper.myLooper() is null.
+        launcherApps.registerCallback(callback, mainHandler)
         awaitClose {
-            launcherApps.unregisterCallback(callback)
+            try {
+                launcherApps.unregisterCallback(callback)
+            } catch (_: RuntimeException) {
+                // Ignore if already unregistered during process teardown.
+            }
         }
     }
 
     private fun LauncherActivityInfo.toAppInfo(userSerial: Long): AppInfo = AppInfo(
         key = componentName.toComponentKey(userSerial),
-        label = label.toString().ifBlank { componentName.packageName },
+        label = label?.toString()?.ifBlank { componentName.packageName }
+            ?: componentName.packageName,
     )
 }
