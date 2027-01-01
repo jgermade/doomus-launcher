@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="90dp"
+    android:viewportWidth="180"
+    android:viewportHeight="90">
+    <path
+        android:fillColor="#E6161B24"
+        android:strokeColor="#38FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M22,6 L158,6 Q174,6 174,22 L174,68 Q174,84 158,84 L22,84 Q6,84 6,68 L6,22 Q6,6 22,6 Z" />
+    <!-- Large centered clock digits placeholder without date -->
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M34,30 h20 a5,5 0 0 1 0,10 h-20 a5,5 0 0 1 0,-10 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M60,30 h18 a5,5 0 0 1 0,10 h-18 a5,5 0 0 1 0,-10 z" />
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M86,34 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z" />
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M86,54 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M102,30 h18 a5,5 0 0 1 0,10 h-18 a5,5 0 0 1 0,-10 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M126,30 h20 a5,5 0 0 1 0,10 h-20 a5,5 0 0 1 0,-10 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M34,48 h44 a5,5 0 0 1 0,10 h-44 a5,5 0 0 1 0,-10 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M102,48 h44 a5,5 0 0 1 0,10 h-44 a5,5 0 0 1 0,-10 z" />
+</vector>
