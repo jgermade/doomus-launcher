@@ -8,6 +8,7 @@ import com.doomus.launcher.data.LauncherLayoutSerializer
 import com.doomus.launcher.data.LayoutRepository
 import com.doomus.launcher.data.PackageChangeEvent
 import com.doomus.launcher.model.AppInfo
+import com.doomus.launcher.model.AppShortcutItem
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
@@ -36,9 +37,14 @@ class LauncherControllerTest {
 
     private class FakeAppSource(
         initial: List<AppInfo>,
+        private val uninstallablePackages: Set<String> = emptySet(),
+        private val shortcutsByPackage: Map<String, List<AppShortcutItem>> = emptyMap(),
     ) : AppSource {
         val installed = initial.associateBy { it.key }.toMutableMap()
         val events = MutableSharedFlow<PackageChangeEvent>(extraBufferCapacity = 8)
+        val openedInfoKeys = mutableListOf<ComponentKey>()
+        val uninstalledKeys = mutableListOf<ComponentKey>()
+        val launchedShortcuts = mutableListOf<AppShortcutItem>()
 
         override fun loadAllApps(): List<AppInfo> = installed.values.toList()
         override fun loadAppsForPackage(packageName: String, userSerial: Long): List<AppInfo> =
@@ -48,6 +54,28 @@ class LauncherControllerTest {
 
         override fun launchApp(key: ComponentKey): Boolean = true
         override fun observePackageChanges(): Flow<PackageChangeEvent> = events
+
+        override fun openAppInfo(key: ComponentKey): Boolean {
+            openedInfoKeys += key
+            return true
+        }
+
+        override fun canUninstall(key: ComponentKey): Boolean =
+            key.packageName in uninstallablePackages
+
+        override fun uninstallApp(key: ComponentKey): Boolean {
+            if (!canUninstall(key)) return false
+            uninstalledKeys += key
+            return true
+        }
+
+        override fun loadAppShortcuts(key: ComponentKey, maxCount: Int): List<AppShortcutItem> =
+            shortcutsByPackage[key.packageName].orEmpty().take(maxCount)
+
+        override fun launchAppShortcut(shortcut: AppShortcutItem): Boolean {
+            launchedShortcuts += shortcut
+            return true
+        }
     }
 
     private fun app(name: String, label: String, userSerial: Long = 0L) =
@@ -356,5 +384,64 @@ class LauncherControllerTest {
         val afterPrune = controller.uiState.first { it.desktopItems.isEmpty() }
         assertTrue(afterPrune.desktopItems.isEmpty())
         assertEquals(listOf(42, 43), deletedIds)
+    }
+
+    @Test
+    fun contextMenuActions_openInfoUninstallShortcutsAndPinToFirstFreeSlot() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val notes = app("notes", "Notes")
+        val settings = app("settings", "Settings")
+        val newNoteShortcut = AppShortcutItem(
+            id = "new_note",
+            packageName = notes.key.packageName,
+            userSerial = 0L,
+            label = "New note",
+        )
+        val fakeSource = FakeAppSource(
+            initial = listOf(notes, settings),
+            uninstallablePackages = setOf(notes.key.packageName),
+            shortcutsByPackage = mapOf(notes.key.packageName to listOf(newNoteShortcut)),
+        )
+        val appRepo = AppRepository(
+            appSource = fakeSource,
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+        )
+        val layoutRepo = LayoutRepository(
+            DataStoreFactory.create(
+                serializer = LauncherLayoutSerializer,
+                corruptionHandler = ReplaceFileCorruptionHandler { LauncherLayout() },
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("context_menu_layout.json") },
+            ),
+        )
+        val controller = LauncherController(
+            appRepository = appRepo,
+            layoutRepository = layoutRepo,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        controller.uiState.first { it.drawerItems.size == 2 }
+
+        assertTrue(controller.canUninstall(notes.key))
+        assertFalse(controller.canUninstall(settings.key))
+        assertTrue(controller.openAppInfo(notes.key))
+        assertTrue(controller.uninstallApp(notes.key))
+        assertFalse(controller.uninstallApp(settings.key))
+        assertEquals(listOf(notes.key), fakeSource.openedInfoKeys)
+        assertEquals(listOf(notes.key), fakeSource.uninstalledKeys)
+
+        val shortcuts = controller.loadAppShortcuts(notes.key)
+        assertEquals(listOf(newNoteShortcut), shortcuts)
+        assertTrue(controller.launchAppShortcut(newNoteShortcut))
+        assertEquals(listOf(newNoteShortcut), fakeSource.launchedShortcuts)
+
+        // Pin to first free dock slot (slot 0)
+        assertEquals(0, controller.firstFreePinnedSlot())
+        assertTrue(controller.pinToFirstFreeSlot(Item.App(notes.key)))
+        runCurrent()
+        val afterPin = controller.uiState.first { it.pinnedSlots[0] == Item.App(notes.key) }
+        assertEquals(1, controller.firstFreePinnedSlot())
+        assertEquals(listOf(Item.App(settings.key)), afterPin.drawerItems)
     }
 }

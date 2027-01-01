@@ -1,6 +1,7 @@
 package com.doomus.launcher.data
 
 import com.doomus.launcher.model.AppInfo
+import com.doomus.launcher.model.AppShortcutItem
 import com.doomus.launcher.model.ComponentKey
 import kotlinx.coroutines.flow.Flow
 
@@ -20,4 +21,10 @@ interface AppSource {
     fun loadAppsForPackage(packageName: String, userSerial: Long): List<AppInfo>
     fun launchApp(key: ComponentKey): Boolean
     fun observePackageChanges(): Flow<PackageChangeEvent>
+
+    fun openAppInfo(key: ComponentKey): Boolean = false
+    fun canUninstall(key: ComponentKey): Boolean = false
+    fun uninstallApp(key: ComponentKey): Boolean = false
+    fun loadAppShortcuts(key: ComponentKey, maxCount: Int = 4): List<AppShortcutItem> = emptyList()
+    fun launchAppShortcut(shortcut: AppShortcutItem): Boolean = false
 }

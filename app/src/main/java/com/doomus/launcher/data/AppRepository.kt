@@ -1,6 +1,7 @@
 package com.doomus.launcher.data
 
 import com.doomus.launcher.model.AppInfo
+import com.doomus.launcher.model.AppShortcutItem
 import com.doomus.launcher.model.ComponentKey
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,19 @@ class AppRepository(
     }
 
     fun launch(key: ComponentKey): Boolean = appSource.launchApp(key)
+
+    fun openAppInfo(key: ComponentKey): Boolean = appSource.openAppInfo(key)
+
+    fun canUninstall(key: ComponentKey): Boolean = appSource.canUninstall(key)
+
+    fun uninstall(key: ComponentKey): Boolean = appSource.uninstallApp(key)
+
+    suspend fun loadShortcuts(key: ComponentKey, maxCount: Int = 4): List<AppShortcutItem> =
+        withContext(ioDispatcher) {
+            appSource.loadAppShortcuts(key, maxCount)
+        }
+
+    fun launchShortcut(shortcut: AppShortcutItem): Boolean = appSource.launchAppShortcut(shortcut)
 
     private suspend fun handlePackageChange(event: PackageChangeEvent) {
         when (event) {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
@@ -147,6 +148,7 @@ private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
 private val GROUP_EXIT_MARGIN = 4.dp
 private val PANEL_AUTOSCROLL_EDGE = 64.dp
 private val PANEL_AUTOSCROLL_MAX_SPEED = 780.dp
+private val CONTEXT_MENU_DRAG_PROMOTE_SLOP = 12.dp
 private val EDGE_FLIP_THRESHOLD = 36.dp
 private const val EDGE_FLIP_DELAY_MS = 450L
 private val NOTIFICATION_PULL_DOWN_THRESHOLD = 48.dp
@@ -188,6 +190,8 @@ fun LauncherScreen(
     val widgetListState = rememberLazyListState()
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
     var pendingScrollToPage by remember { mutableStateOf<Int?>(null) }
+    var appContextMenu by remember { mutableStateOf<AppContextMenuState?>(null) }
+    var contextMenuFingerDown by remember { mutableStateOf(false) }
     val panelSnapSpec = remember {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -277,6 +281,7 @@ fun LauncherScreen(
     val groupExitMarginPx = with(density) { GROUP_EXIT_MARGIN.toPx() }
     val panelAutoScrollEdgePx = with(density) { PANEL_AUTOSCROLL_EDGE.toPx() }
     val panelAutoScrollMaxSpeedPx = with(density) { PANEL_AUTOSCROLL_MAX_SPEED.toPx() }
+    val contextMenuDragPromotePx = with(density) { CONTEXT_MENU_DRAG_PROMOTE_SLOP.toPx() }
     val edgeFlipThresholdPx = with(density) { EDGE_FLIP_THRESHOLD.toPx() }
     val notificationPullDownPx = with(density) { NOTIFICATION_PULL_DOWN_THRESHOLD.toPx() }
 
@@ -497,9 +502,21 @@ fun LauncherScreen(
         }
     }
 
-    // Intercept system back press: dismiss resize -> close group -> close search -> collapse panel -> page 0.
+    // Dismiss contextual menu if the panel closes, tab changes, or a group opens.
+    LaunchedEffect(uiState.activeTab, uiState.openGroupRef, panelState.currentValue) {
+        if (uiState.activeTab != PanelTab.Apps || uiState.openGroupRef != null) {
+            appContextMenu = null
+            contextMenuFingerDown = false
+        }
+    }
+
+    // Intercept system back press: context menu -> resize -> group -> search -> collapse panel -> page 0.
     BackHandler(enabled = true) {
         when {
+            appContextMenu != null -> {
+                appContextMenu = null
+                contextMenuFingerDown = false
+            }
             resizingWidgetId != null -> resizingWidgetId = null
             uiState.openGroupRef != null -> controller.closeGroup()
             uiState.isSearchActive || uiState.searchQuery.isNotEmpty() -> controller.closeSearch()
@@ -1239,6 +1256,7 @@ fun LauncherScreen(
         // anchoredDraggable so fast inertia flings never cancel mid-animation.
         val canPullDownNotifications by rememberUpdatedState(
             dragSession == null &&
+                appContextMenu == null &&
                 uiState.openGroupRef == null &&
                 resizingWidgetId == null &&
                 panelState.currentValue == PanelDetent.Closed &&
@@ -1253,6 +1271,7 @@ fun LauncherScreen(
                     state = panelState,
                     orientation = Orientation.Vertical,
                     enabled = dragSession == null &&
+                        appContextMenu == null &&
                         uiState.openGroupRef == null &&
                         resizingWidgetId == null,
                     flingBehavior = flingBehavior,
@@ -1430,7 +1449,7 @@ fun LauncherScreen(
                 .anchoredDraggable(
                     state = panelState,
                     orientation = Orientation.Vertical,
-                    enabled = dragSession == null,
+                    enabled = dragSession == null && appContextMenu == null,
                     flingBehavior = flingBehavior,
                 )
                 .padding(bottom = navBarBottomDp),
@@ -1559,6 +1578,7 @@ fun LauncherScreen(
                                     "${it.key.userSerial}/${it.key.packageName}/${it.key.className}"
                                 },
                             ) { app ->
+                                var searchTileBounds by remember { mutableStateOf(Rect.Zero) }
                                 PanelItemTile(
                                     item = Item.App(app.key),
                                     appsByKey = uiState.appsByKey,
@@ -1567,9 +1587,25 @@ fun LauncherScreen(
                                     isBeingDragged = false,
                                     isReorderTarget = false,
                                     isGroupArmed = false,
-                                    modifier = Modifier.clickable {
-                                        launchWithFeedback(app.key)
-                                    },
+                                    modifier = Modifier
+                                        .onGloballyPositioned { coords ->
+                                            searchTileBounds = coords.boundsInRoot()
+                                        }
+                                        .combinedClickable(
+                                            onClick = { launchWithFeedback(app.key) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                appContextMenu = AppContextMenuState(
+                                                    key = app.key,
+                                                    label = app.label,
+                                                    anchorCenterX = searchTileBounds.center.x,
+                                                    anchorTopY = searchTileBounds.top,
+                                                    anchorBottomY = searchTileBounds.bottom,
+                                                    location = AppMenuLocation.Search,
+                                                )
+                                                contextMenuFingerDown = false
+                                            },
+                                        ),
                                 )
                             }
                         }
@@ -1593,7 +1629,9 @@ fun LauncherScreen(
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Fixed(PANEL_COLUMNS),
-                        userScrollEnabled = dragSession == null && openProgress > 0.25f,
+                        userScrollEnabled = dragSession == null &&
+                            appContextMenu == null &&
+                            openProgress > 0.25f,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -1602,6 +1640,8 @@ fun LauncherScreen(
                             }
                             .pointerInput(Unit) {
                                 var activeGridDrag = false
+                                var pendingDrag: DragSession? = null
+                                var pendingAccumulated = Offset.Zero
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { localOffset ->
                                         val rootPos = Offset(
@@ -1617,14 +1657,36 @@ fun LauncherScreen(
                                                 slotIdx < PANEL_COLUMNS || currentPinnedExtraAlpha > 0.2f
                                             val slotItem = uiState.pinnedSlots.getOrNull(slotIdx)
                                             if (slotInteractive && slotItem != null) {
-                                                activeGridDrag = true
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                dragSession = DragSession(
+                                                val session = DragSession(
                                                     item = slotItem,
                                                     origin = DragOrigin.Pinned(slotIdx),
                                                     pointerRoot = rootPos,
                                                     panelTarget = PanelDropTarget.PinnedSlot(slotIdx),
                                                 )
+                                                if (slotItem is Item.App) {
+                                                    pendingDrag = session
+                                                    pendingAccumulated = Offset.Zero
+                                                    activeGridDrag = false
+                                                    val appLabel = uiState.appsByKey[slotItem.key]?.label
+                                                        ?: slotItem.key.packageName
+                                                    appContextMenu = AppContextMenuState(
+                                                        key = slotItem.key,
+                                                        label = appLabel,
+                                                        anchorCenterX = (hitPinned.left + hitPinned.right) / 2f,
+                                                        anchorTopY = hitPinned.top,
+                                                        anchorBottomY = hitPinned.bottom,
+                                                        location = AppMenuLocation.Pinned,
+                                                        pinnedSlotIndex = slotIdx,
+                                                    )
+                                                    contextMenuFingerDown = true
+                                                } else {
+                                                    appContextMenu = null
+                                                    contextMenuFingerDown = false
+                                                    pendingDrag = null
+                                                    activeGridDrag = true
+                                                    dragSession = session
+                                                }
                                                 return@detectDragGesturesAfterLongPress
                                             }
                                         }
@@ -1635,30 +1697,78 @@ fun LauncherScreen(
                                         if (hitDrawer != null && currentAlphabeticalAlpha > 0.2f) {
                                             val drawerItem = uiState.drawerItems.getOrNull(hitDrawer.index)
                                             if (drawerItem != null) {
-                                                activeGridDrag = true
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                dragSession = DragSession(
+                                                val session = DragSession(
                                                     item = drawerItem,
                                                     origin = DragOrigin.Drawer(itemStableKey(drawerItem)),
                                                     pointerRoot = rootPos,
                                                 )
+                                                if (drawerItem is Item.App) {
+                                                    pendingDrag = session
+                                                    pendingAccumulated = Offset.Zero
+                                                    activeGridDrag = false
+                                                    val appLabel = uiState.appsByKey[drawerItem.key]?.label
+                                                        ?: drawerItem.key.packageName
+                                                    appContextMenu = AppContextMenuState(
+                                                        key = drawerItem.key,
+                                                        label = appLabel,
+                                                        anchorCenterX = (hitDrawer.left + hitDrawer.right) / 2f,
+                                                        anchorTopY = hitDrawer.top,
+                                                        anchorBottomY = hitDrawer.bottom,
+                                                        location = AppMenuLocation.Drawer,
+                                                    )
+                                                    contextMenuFingerDown = true
+                                                } else {
+                                                    appContextMenu = null
+                                                    contextMenuFingerDown = false
+                                                    pendingDrag = null
+                                                    activeGridDrag = true
+                                                    dragSession = session
+                                                }
                                                 return@detectDragGesturesAfterLongPress
                                             }
                                         }
+                                        pendingDrag = null
                                         activeGridDrag = false
                                     },
                                     onDrag = { change, dragAmount ->
+                                        val queued = pendingDrag
+                                        if (queued != null) {
+                                            change.consume()
+                                            pendingAccumulated += dragAmount
+                                            if (pendingAccumulated.getDistance() >= contextMenuDragPromotePx) {
+                                                appContextMenu = null
+                                                contextMenuFingerDown = false
+                                                dragSession = queued
+                                                pendingDrag = null
+                                                activeGridDrag = true
+                                                val delta = pendingAccumulated
+                                                pendingAccumulated = Offset.Zero
+                                                updateDragPointer(delta)
+                                            }
+                                            return@detectDragGesturesAfterLongPress
+                                        }
                                         if (!activeGridDrag) return@detectDragGesturesAfterLongPress
                                         change.consume()
                                         updateDragPointer(dragAmount)
                                     },
                                     onDragEnd = {
-                                        if (activeGridDrag) {
+                                        if (pendingDrag != null) {
+                                            pendingDrag = null
+                                            pendingAccumulated = Offset.Zero
+                                            contextMenuFingerDown = false
+                                        } else if (activeGridDrag) {
                                             activeGridDrag = false
                                             finishDrag()
                                         }
                                     },
                                     onDragCancel = {
+                                        if (pendingDrag != null) {
+                                            pendingDrag = null
+                                            pendingAccumulated = Offset.Zero
+                                            contextMenuFingerDown = false
+                                            appContextMenu = null
+                                        }
                                         if (activeGridDrag) {
                                             activeGridDrag = false
                                             dragSession = null
@@ -1914,6 +2024,49 @@ fun LauncherScreen(
                     val wasDetached = dragSession?.hideOriginGroupVisual == true
                     dragSession = null
                     if (wasDetached) controller.closeGroup()
+                },
+            )
+        }
+
+        // Layer 4b: App contextual menu anchored above/below the long-pressed app icon.
+        val menuState = appContextMenu
+        if (menuState != null) {
+            AppContextMenuOverlay(
+                state = menuState,
+                isFingerDown = contextMenuFingerDown,
+                canPinToDock = controller.firstFreePinnedSlot() != null,
+                iconCache = iconCache,
+                cacheVersion = cacheVersion,
+                canUninstallProvider = controller::canUninstall,
+                loadShortcutsProvider = controller::loadAppShortcuts,
+                onShortcutClick = { shortcut ->
+                    if (!controller.launchAppShortcut(shortcut)) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.launch_error, shortcut.label),
+                            )
+                        }
+                    }
+                },
+                onAppInfoClick = controller::openAppInfo,
+                onPinToDockClick = { key -> controller.pinToFirstFreeSlot(Item.App(key)) },
+                onUnpinClick = controller::unpinSlot,
+                onAddToDesktopClick = { key ->
+                    val targetPlacement = DesktopOperations.findPlacementAcrossPages(
+                        items = uiState.desktopItems,
+                        preferredPage = pagerState.currentPage,
+                        widthCells = 1,
+                        heightCells = 1,
+                        grid = uiState.desktopGrid,
+                    )
+                    pendingScrollToPage = targetPlacement.page
+                    controller.addDesktopShortcut(Item.App(key), targetPlacement)
+                    scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
+                },
+                onUninstallClick = controller::uninstallApp,
+                onDismiss = {
+                    appContextMenu = null
+                    contextMenuFingerDown = false
                 },
             )
         }

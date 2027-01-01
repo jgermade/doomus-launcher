@@ -21,6 +21,11 @@
     <string name="widget_remove_action">Remove</string>
     <string name="widget_done_action">Done</string>
     <string name="widget_unavailable">Widget unavailable</string>
+    <string name="context_menu_app_info">App info</string>
+    <string name="context_menu_uninstall">Uninstall</string>
+    <string name="context_menu_pin_to_dock">Pin to dock</string>
+    <string name="context_menu_unpin">Unpin</string>
+    <string name="context_menu_add_to_desktop">Add to desktop</string>
     <string name="group_name_placeholder">Group name</string>
     <string name="close_group">Close group</string>
     <string name="drag_handle_description">Drag panel handle</string>

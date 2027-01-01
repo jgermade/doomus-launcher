@@ -3,6 +3,7 @@ package com.doomus.launcher.ui
 import com.doomus.launcher.data.AppRepository
 import com.doomus.launcher.data.LayoutRepository
 import com.doomus.launcher.model.AppInfo
+import com.doomus.launcher.model.AppShortcutItem
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
@@ -198,6 +199,27 @@ class LauncherController(
     )
 
     fun launchApp(key: ComponentKey): Boolean = appRepository.launch(key)
+
+    fun openAppInfo(key: ComponentKey): Boolean = appRepository.openAppInfo(key)
+
+    fun canUninstall(key: ComponentKey): Boolean = appRepository.canUninstall(key)
+
+    fun uninstallApp(key: ComponentKey): Boolean = appRepository.uninstall(key)
+
+    suspend fun loadAppShortcuts(key: ComponentKey): List<AppShortcutItem> =
+        appRepository.loadShortcuts(key)
+
+    fun launchAppShortcut(shortcut: AppShortcutItem): Boolean =
+        appRepository.launchShortcut(shortcut)
+
+    fun firstFreePinnedSlot(): Int? =
+        uiState.value.pinnedSlots.indexOfFirst { it == null }.takeIf { it >= 0 }
+
+    fun pinToFirstFreeSlot(item: Item): Boolean {
+        val freeSlot = firstFreePinnedSlot() ?: return false
+        pinDrawerItemToSlot(item, freeSlot)
+        return true
+    }
 
     fun setSearchQuery(query: String) {
         searchQuery.value = query
