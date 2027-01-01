@@ -9,6 +9,7 @@ import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.DesktopOperations
+import com.doomus.launcher.model.GeneralSettings
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
 import com.doomus.launcher.model.PanelOperations
@@ -54,6 +55,7 @@ data class LauncherUiState(
     val activeProfile: AppProfileFilter = AppProfileFilter.Personal,
     val desktopItems: List<DesktopItem> = emptyList(),
     val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
+    val general: GeneralSettings = GeneralSettings(),
     val appearance: AppearanceSettings = AppearanceSettings(),
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
@@ -183,6 +185,7 @@ class LauncherController(
             activeProfile = effectiveProfile,
             desktopItems = reconciledDesktop,
             desktopGrid = effectiveGrid,
+            general = layout.general,
             appearance = appearance,
             searchQuery = controls.searchQuery,
             isSearchActive = controls.isSearchActive,
@@ -294,6 +297,15 @@ class LauncherController(
             return
         }
         persistPinned(clampedRows, updated.first, updated.second)
+    }
+
+    fun updateGeneralSettings(transform: (GeneralSettings) -> GeneralSettings) {
+        val current = uiState.value.general
+        val next = transform(current)
+        if (next == current) return
+        scope.launch {
+            layoutRepository.setGeneralSettings(next)
+        }
     }
 
     fun updateAppearance(transform: (AppearanceSettings) -> AppearanceSettings) {

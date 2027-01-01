@@ -9,8 +9,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.ui.LauncherScreen
 import com.doomus.launcher.ui.theme.DoomusTheme
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 class MainActivity : ComponentActivity() {
+
+    private val homeReturnEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    private var wasStopped = false
 
     private val bindWidgetLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -58,6 +62,7 @@ class MainActivity : ComponentActivity() {
                             onError = { onError() },
                         )
                     },
+                    homeReturnEvents = homeReturnEvents,
                 )
             }
         }
@@ -67,10 +72,24 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = application as DoomusApplication
         app.widgetHostController.startListening()
+        if (wasStopped) {
+            wasStopped = false
+            // Returned from another app: snap cleanly back to Dock if enabled.
+            homeReturnEvents.tryEmit(false)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            // Home pressed while already on launcher: animate smoothly back to Dock if enabled.
+            homeReturnEvents.tryEmit(true)
+        }
     }
 
     override fun onStop() {
         super.onStop()
+        wasStopped = true
         val app = application as DoomusApplication
         app.widgetHostController.stopListening()
     }

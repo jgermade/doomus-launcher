@@ -500,5 +500,13 @@ class LauncherControllerTest {
         val reset = controller.uiState.first { it.appearance.gridColumns == 4 }
         assertEquals(4, reset.desktopGrid.columns)
         assertEquals(4, reset.pinnedSlots.size)
+
+        // General settings: collapseToDockOnReturn defaults to true and persists updates.
+        assertTrue(reset.general.collapseToDockOnReturn)
+        controller.updateGeneralSettings { it.copy(collapseToDockOnReturn = false) }
+        runCurrent()
+        val updatedGeneral = controller.uiState.first { !it.general.collapseToDockOnReturn }
+        assertFalse(updatedGeneral.general.collapseToDockOnReturn)
+        assertFalse(layoutRepo.layout.first().general.collapseToDockOnReturn)
     }
 }

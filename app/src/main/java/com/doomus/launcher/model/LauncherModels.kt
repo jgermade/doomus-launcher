@@ -50,6 +50,11 @@ sealed interface DesktopItem {
 }
 
 @Serializable
+data class GeneralSettings(
+    val collapseToDockOnReturn: Boolean = true,
+)
+
+@Serializable
 data class AppearanceSettings(
     val gridColumns: Int = DEFAULT_GRID_COLUMNS,
     val iconSizeDp: Int = DEFAULT_ICON_SIZE_DP,
@@ -126,6 +131,7 @@ data class LauncherLayout(
     val drawerGroups: List<Item.Group> = emptyList(),
     val panelItems: List<Item> = emptyList(),
     val desktopItems: List<DesktopItem> = emptyList(),
+    val general: GeneralSettings = GeneralSettings(),
     val appearance: AppearanceSettings = AppearanceSettings(),
 ) {
     companion object {

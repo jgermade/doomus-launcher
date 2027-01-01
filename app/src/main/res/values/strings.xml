@@ -30,8 +30,15 @@
     <string name="settings_close_description">Close settings</string>
     <string name="settings_title">Settings</string>
     <string name="settings_done">Done</string>
+    <string name="settings_back_to_drawer">Back to apps</string>
     <string name="settings_reset">Reset</string>
     <string name="settings_soon_badge">Soon</string>
+    <string name="settings_tab_general">General</string>
+    <string name="settings_tab_appearance">Appearance</string>
+    <string name="settings_group_behavior">Behavior</string>
+    <string name="settings_return_to_dock_title">Return to dock</string>
+    <string name="settings_return_to_dock_summary">Collapse drawer back to dock position when returning to the launcher</string>
+    <string name="settings_group_upcoming">Coming soon</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_section_appearance_summary">%1$d cols · %2$d dp · %3$d%% transparency</string>
     <string name="settings_section_icon_packs">Icon packs</string>

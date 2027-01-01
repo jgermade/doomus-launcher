@@ -13,6 +13,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -32,6 +34,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,7 +105,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -141,6 +143,8 @@ import com.doomus.launcher.model.PinnedPanelOperations
 import com.doomus.launcher.model.Placement
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 private val DIVIDER_HEIGHT = 28.dp
@@ -174,6 +178,7 @@ fun LauncherScreen(
         appWidgetId: Int,
         onError: () -> Unit,
     ) -> Unit,
+    homeReturnEvents: Flow<Boolean> = emptyFlow(),
     modifier: Modifier = Modifier,
 ) {
     val uiState by controller.uiState.collectAsStateWithLifecycle()
@@ -195,17 +200,7 @@ fun LauncherScreen(
     var appContextMenu by remember { mutableStateOf<AppContextMenuState?>(null) }
     var contextMenuFingerDown by remember { mutableStateOf(false) }
     var isSettingsOpen by remember { mutableStateOf(false) }
-    var settingsSection by remember { mutableStateOf(SettingsSection.Home) }
-
-    val flipAngle by animateFloatAsState(
-        targetValue = if (isSettingsOpen) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.84f,
-            stiffness = 260f,
-        ),
-        label = "drawerFlipAngle",
-    )
-    val showingSettingsBackFace = flipAngle > 90f
+    var settingsSection by remember { mutableStateOf(SettingsSection.General) }
     val panelSnapSpec = remember {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -484,12 +479,42 @@ fun LauncherScreen(
         }
     }
 
-    // Reset dock scroll, search, settings flip, and tab once the panel is closed AND no drag is active.
+    // Collapse back to Dock position when returning to the launcher (if enabled in General settings).
+    LaunchedEffect(homeReturnEvents) {
+        homeReturnEvents.collect { animateReturn ->
+            if (!uiState.general.collapseToDockOnReturn) return@collect
+            appContextMenu = null
+            contextMenuFingerDown = false
+            resizingWidgetId = null
+            controller.closeGroup()
+            if (isSettingsOpen) {
+                isSettingsOpen = false
+                settingsSection = SettingsSection.General
+            }
+            if (uiState.isSearchActive || uiState.searchQuery.isNotEmpty()) {
+                controller.closeSearch()
+            }
+            if (uiState.activeTab != PanelTab.Apps) {
+                controller.selectTab(PanelTab.Apps)
+            }
+            if (panelState.currentValue != PanelDetent.Closed ||
+                panelState.targetValue != PanelDetent.Closed
+            ) {
+                if (animateReturn) {
+                    panelState.animateTo(PanelDetent.Closed, panelSnapSpec)
+                } else {
+                    panelState.snapTo(PanelDetent.Closed)
+                }
+            }
+        }
+    }
+
+    // Reset dock scroll, search, settings, and tab once the panel is closed AND no drag is active.
     LaunchedEffect(panelState.currentValue, dragSession == null) {
         if (panelState.currentValue == PanelDetent.Closed && dragSession == null) {
             if (isSettingsOpen) {
                 isSettingsOpen = false
-                settingsSection = SettingsSection.Home
+                settingsSection = SettingsSection.General
             }
             if (uiState.isSearchActive || uiState.searchQuery.isNotEmpty()) {
                 controller.closeSearch()
@@ -536,11 +561,7 @@ fun LauncherScreen(
                 contextMenuFingerDown = false
             }
             isSettingsOpen -> {
-                if (settingsSection != SettingsSection.Home) {
-                    settingsSection = SettingsSection.Home
-                } else {
-                    isSettingsOpen = false
-                }
+                isSettingsOpen = false
             }
             resizingWidgetId != null -> resizingWidgetId = null
             uiState.openGroupRef != null -> controller.closeGroup()
@@ -1497,9 +1518,12 @@ fun LauncherScreen(
         }
 
         // Top space above the open drawer: either "Move to Desktop" cue during drag, or the
-        // top-right hamburger icon to flip the drawer into Settings.
+        // fixed top-right hamburger icon (pure fade-in, no vertical shift) to slide into Settings.
         val topSpaceHeightDp = with(density) {
             (currentOffset - statusBarTopPx).coerceAtLeast(0f).toDp()
+        }
+        val fixedTopSpaceDp = with(density) {
+            (defaultOpenOffsetPx - statusBarTopPx).coerceAtLeast(0f).toDp()
         }
         if (showDesktopDropZone && topSpaceHeightDp > 24.dp) {
             Box(
@@ -1520,7 +1544,7 @@ fun LauncherScreen(
             !uiState.isSearchActive &&
             dragSession == null &&
             uiState.openGroupRef == null &&
-            topSpaceHeightDp > 40.dp &&
+            fixedTopSpaceDp > 40.dp &&
             openProgress > 0.6f
         ) {
             val hamburgerAlpha = ((openProgress - 0.6f) / 0.35f).coerceIn(0f, 1f)
@@ -1532,7 +1556,7 @@ fun LauncherScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = statusBarTopDp, end = 16.dp)
-                    .height(topSpaceHeightDp)
+                    .height(fixedTopSpaceDp)
                     .alpha(hamburgerAlpha),
                 contentAlignment = Alignment.CenterEnd,
             ) {
@@ -1553,12 +1577,7 @@ fun LauncherScreen(
                         .clickable {
                             appContextMenu = null
                             contextMenuFingerDown = false
-                            if (isSettingsOpen) {
-                                isSettingsOpen = false
-                            } else {
-                                settingsSection = SettingsSection.Home
-                                isSettingsOpen = true
-                            }
+                            isSettingsOpen = !isSettingsOpen
                         }
                         .semantics { contentDescription = menuDesc },
                     contentAlignment = Alignment.Center,
@@ -1572,7 +1591,7 @@ fun LauncherScreen(
             }
         }
 
-        // Layer 3: Flippable panel sheet (Front = Dock + Drawer + Widgets; Back = Settings).
+        // Layer 3: Unified panel sheet; slides horizontally into Settings (including bottom bar).
         val panelBgColor = Color(appearance.panelBgColor)
         val panelBgAlpha = (appearance.panelAlpha * (0.88f + 0.12f * openProgress)).coerceIn(0.10f, 1f)
         Column(
@@ -1580,10 +1599,6 @@ fun LauncherScreen(
                 .fillMaxWidth()
                 .height(panelSheetHeightDp)
                 .offset { IntOffset(0, currentOffset.roundToInt()) }
-                .graphicsLayer {
-                    rotationY = flipAngle
-                    cameraDistance = 16f * this.density
-                }
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(panelBgColor.copy(alpha = panelBgAlpha))
                 .nestedScroll(nestedScrollConnection)
@@ -1595,48 +1610,7 @@ fun LauncherScreen(
                 )
                 .padding(bottom = navBarBottomDp),
         ) {
-            if (showingSettingsBackFace) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { rotationY = 180f },
-                ) {
-                    // Drag handle pill on back face too so the user can still pull down to close.
-                    val handleDescription = stringResource(R.string.drag_handle_description)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
-                            }
-                            .padding(top = 10.dp, bottom = 6.dp)
-                            .semantics { contentDescription = handleDescription },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(40.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x66FFFFFF)),
-                        )
-                    }
-
-                    SettingsPanel(
-                        section = settingsSection,
-                        appearance = appearance,
-                        listState = settingsListState,
-                        onSelectSection = { settingsSection = it },
-                        onUpdateAppearance = controller::updateAppearance,
-                        onResetAppearance = controller::resetAppearance,
-                        onClose = { isSettingsOpen = false },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    )
-                }
-            } else {
-            // Drag handle pill
+            // Drag handle pill (shared across main drawer and Settings slide)
             val handleDescription = stringResource(R.string.drag_handle_description)
             Box(
                 modifier = Modifier
@@ -1661,6 +1635,44 @@ fun LauncherScreen(
                         .background(Color(0x66FFFFFF)),
                 )
             }
+
+            AnimatedContent(
+                targetState = isSettingsOpen,
+                transitionSpec = {
+                    val slideSpec = spring<IntOffset>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = 380f,
+                    )
+                    if (targetState) {
+                        // Entering Settings: slide in from right, push drawer out to left
+                        (slideInHorizontally(animationSpec = slideSpec) { it } + fadeIn()) togetherWith
+                            (slideOutHorizontally(animationSpec = slideSpec) { -it } + fadeOut())
+                    } else {
+                        // Returning to Drawer: slide drawer in from left, push Settings out to right
+                        (slideInHorizontally(animationSpec = slideSpec) { -it } + fadeIn()) togetherWith
+                            (slideOutHorizontally(animationSpec = slideSpec) { it } + fadeOut())
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                label = "drawerSettingsSlide",
+            ) { showSettings ->
+                if (showSettings) {
+                    SettingsPanel(
+                        section = settingsSection,
+                        general = uiState.general,
+                        appearance = appearance,
+                        listState = settingsListState,
+                        onSelectSection = { settingsSection = it },
+                        onUpdateGeneral = controller::updateGeneralSettings,
+                        onUpdateAppearance = controller::updateAppearance,
+                        onResetAppearance = controller::resetAppearance,
+                        onClose = { isSettingsOpen = false },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
 
             val isDraggingFromWidgetPicker =
                 dragSession?.origin is DragOrigin.WidgetPickerToDesktop
@@ -2177,6 +2189,8 @@ fun LauncherScreen(
                     .imePadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
+                    }
+                }
             }
         }
 

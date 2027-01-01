@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,71 +39,54 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.doomus.launcher.R
 import com.doomus.launcher.model.AppearanceSettings
+import com.doomus.launcher.model.GeneralSettings
 import kotlin.math.roundToInt
 
 enum class SettingsSection {
-    Home,
+    General,
     Appearance,
 }
 
 @Composable
 fun SettingsPanel(
     section: SettingsSection,
+    general: GeneralSettings,
     appearance: AppearanceSettings,
     listState: LazyListState = rememberLazyListState(),
     onSelectSection: (SettingsSection) -> Unit,
+    onUpdateGeneral: ((GeneralSettings) -> GeneralSettings) -> Unit,
     onUpdateAppearance: ((AppearanceSettings) -> AppearanceSettings) -> Unit,
     onResetAppearance: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        // Header
+        // Section header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
+                .padding(horizontal = 18.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (section == SettingsSection.Home) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                SettingsHeaderAction(
-                    label = stringResource(R.string.settings_done),
-                    tint = MaterialTheme.colorScheme.primary,
-                    onClick = onClose,
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectSection(SettingsSection.Home) }
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "←",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.settings_section_appearance),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+            Text(
+                text = stringResource(
+                    when (section) {
+                        SettingsSection.General -> R.string.settings_tab_general
+                        SettingsSection.Appearance -> R.string.settings_tab_appearance
+                    },
+                ),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (section == SettingsSection.Appearance) {
                 SettingsHeaderAction(
                     label = stringResource(R.string.settings_reset),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -110,55 +95,62 @@ fun SettingsPanel(
             }
         }
 
+        // Scrollable section content
         when (section) {
-            SettingsSection.Home -> {
-                val transparencyPct = ((1f - appearance.panelAlpha) * 100f).roundToInt()
+            SettingsSection.General -> {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 6.dp,
+                        bottom = 16.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item(key = "section-appearance") {
-                        SettingsSectionCard(
-                            title = stringResource(R.string.settings_section_appearance),
-                            subtitle = stringResource(
-                                R.string.settings_section_appearance_summary,
-                                appearance.gridColumns,
-                                appearance.iconSizeDp,
-                                transparencyPct,
-                            ),
-                            enabled = true,
-                            onClick = { onSelectSection(SettingsSection.Appearance) },
-                            icon = { PaletteGlyphIcon(color = MaterialTheme.colorScheme.primary) },
+                    item(key = "general-behavior") {
+                        SettingsGroupCard(title = stringResource(R.string.settings_group_behavior)) {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.settings_return_to_dock_title),
+                                subtitle = stringResource(R.string.settings_return_to_dock_summary),
+                                checked = general.collapseToDockOnReturn,
+                                onCheckedChange = { checked ->
+                                    onUpdateGeneral { it.copy(collapseToDockOnReturn = checked) }
+                                },
+                            )
+                        }
+                    }
+
+                    item(key = "general-upcoming-header") {
+                        Text(
+                            text = stringResource(R.string.settings_group_upcoming),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                         )
                     }
-                    item(key = "section-icon-packs") {
-                        SettingsSectionCard(
+
+                    item(key = "upcoming-icon-packs") {
+                        SettingsUpcomingCard(
                             title = stringResource(R.string.settings_section_icon_packs),
                             subtitle = stringResource(R.string.settings_section_icon_packs_summary),
-                            enabled = false,
-                            onClick = {},
                             icon = { ShapesGlyphIcon(color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         )
                     }
-                    item(key = "section-notifications") {
-                        SettingsSectionCard(
+                    item(key = "upcoming-notifications") {
+                        SettingsUpcomingCard(
                             title = stringResource(R.string.settings_section_notifications),
                             subtitle = stringResource(R.string.settings_section_notifications_summary),
-                            enabled = false,
-                            onClick = {},
                             icon = { DotGlyphIcon(color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         )
                     }
-                    item(key = "section-backup") {
-                        SettingsSectionCard(
+                    item(key = "upcoming-backup") {
+                        SettingsUpcomingCard(
                             title = stringResource(R.string.settings_section_backup),
                             subtitle = stringResource(R.string.settings_section_backup_summary),
-                            enabled = false,
-                            onClick = {},
                             icon = { LayersGlyphIcon(color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         )
                     }
@@ -175,14 +167,13 @@ fun SettingsPanel(
                         start = 16.dp,
                         end = 16.dp,
                         top = 6.dp,
-                        bottom = 24.dp,
+                        bottom = 16.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     // 1. Sizes
                     item(key = "appearance-sizes") {
                         SettingsGroupCard(title = stringResource(R.string.appearance_group_sizes)) {
-                            // Grid columns selector (4 / 5 / 6)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -232,7 +223,6 @@ fun SettingsPanel(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Icon size slider (40..64 dp)
                             SettingsSliderRow(
                                 label = stringResource(R.string.appearance_icon_size),
                                 valueText = "${appearance.iconSizeDp} dp",
@@ -249,7 +239,6 @@ fun SettingsPanel(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Label text size slider (10..16 sp)
                             SettingsSliderRow(
                                 label = stringResource(R.string.appearance_label_size),
                                 valueText = "${appearance.labelSizeSp} sp",
@@ -334,6 +323,141 @@ fun SettingsPanel(
                 }
             }
         }
+
+        // Dedicated Settings bottom menu bar (slides horizontally together with Settings content).
+        SettingsBottomMenu(
+            activeSection = section,
+            onSelectSection = onSelectSection,
+            onBackToDrawer = onClose,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsBottomMenu(
+    activeSection: SettingsSection,
+    onSelectSection: (SettingsSection) -> Unit,
+    onBackToDrawer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val backDescription = stringResource(R.string.settings_back_to_drawer)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x28FFFFFF))
+            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(18.dp))
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onBackToDrawer)
+                    .semantics { contentDescription = backDescription },
+                contentAlignment = Alignment.Center,
+            ) {
+                BackArrowGlyphIcon(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            SettingsBottomTabChip(
+                label = stringResource(R.string.settings_tab_general),
+                selected = activeSection == SettingsSection.General,
+                onClick = { onSelectSection(SettingsSection.General) },
+                modifier = Modifier.weight(1f),
+            )
+
+            SettingsBottomTabChip(
+                label = stringResource(R.string.settings_tab_appearance),
+                selected = activeSection == SettingsSection.Appearance,
+                onClick = { onSelectSection(SettingsSection.Appearance) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsBottomTabChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = Color(0x33FFFFFF),
+                uncheckedBorderColor = Color(0x44FFFFFF),
+            ),
+        )
     }
 }
 
@@ -359,34 +483,31 @@ private fun SettingsHeaderAction(
 }
 
 @Composable
-private fun SettingsSectionCard(
+private fun SettingsUpcomingCard(
     title: String,
     subtitle: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
     icon: @Composable () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.55f)
+            .alpha(0.55f)
             .clip(RoundedCornerShape(18.dp))
             .background(Color(0x1EFFFFFF))
             .border(1.dp, Color(0x1CFFFFFF), RoundedCornerShape(18.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(Color(0x1EFFFFFF)),
             contentAlignment = Alignment.Center,
         ) {
             icon()
         }
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -401,25 +522,17 @@ private fun SettingsSectionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (enabled) {
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color(0x22FFFFFF))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        ) {
             Text(
-                text = "›",
-                style = MaterialTheme.typography.titleLarge,
+                text = stringResource(R.string.settings_soon_badge),
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color(0x22FFFFFF))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_soon_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }
@@ -575,13 +688,34 @@ fun HamburgerMenuIcon(
 }
 
 @Composable
-private fun PaletteGlyphIcon(color: Color) {
-    Canvas(modifier = Modifier.size(20.dp)) {
-        val stroke = Stroke(width = size.minDimension * 0.10f, cap = StrokeCap.Round)
-        drawCircle(color = color, radius = size.minDimension * 0.42f, style = stroke)
-        drawCircle(color = color, radius = size.minDimension * 0.08f, center = Offset(size.width * 0.36f, size.height * 0.40f))
-        drawCircle(color = color, radius = size.minDimension * 0.08f, center = Offset(size.width * 0.62f, size.height * 0.36f))
-        drawCircle(color = color, radius = size.minDimension * 0.08f, center = Offset(size.width * 0.58f, size.height * 0.62f))
+private fun BackArrowGlyphIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.12f
+        val midY = size.height * 0.50f
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.76f, midY),
+            end = Offset(size.width * 0.24f, midY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.48f, size.height * 0.24f),
+            end = Offset(size.width * 0.24f, midY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.48f, size.height * 0.76f),
+            end = Offset(size.width * 0.24f, midY),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
     }
 }
 

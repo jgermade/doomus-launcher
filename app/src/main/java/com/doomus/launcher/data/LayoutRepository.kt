@@ -9,6 +9,7 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
 import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.DesktopItem
+import com.doomus.launcher.model.GeneralSettings
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
 import java.io.InputStream
@@ -83,6 +84,12 @@ class LayoutRepository(
     suspend fun updateDesktopItems(transform: (List<DesktopItem>) -> List<DesktopItem>) {
         dataStore.updateData { current ->
             current.copy(desktopItems = transform(current.desktopItems))
+        }
+    }
+
+    suspend fun setGeneralSettings(general: GeneralSettings) {
+        dataStore.updateData { current ->
+            current.copy(general = general)
         }
     }
 
