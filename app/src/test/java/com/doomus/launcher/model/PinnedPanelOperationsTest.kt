@@ -129,7 +129,7 @@ class PinnedPanelOperationsTest {
             defaultName = "Top",
         )
         val panel1 = PinnedPanelOperations.reconcile(1, slots1, groups1, listOf(a, b, c))
-        assertEquals(Item.Group("g-pinned", "Top", listOf(a.key, b.key)), panel1.pinnedSlots[0])
+        assertEquals(Item.Group("g-pinned", "Top", listOf(a.key, b.key), anchorKey = a.key), panel1.pinnedSlots[0])
         assertEquals(listOf(Item.App(c.key)), panel1.drawerItems)
 
         // Remove Beta from pinned group back to drawer -> pinned group dissolves to Alpha at slot 0.
@@ -167,5 +167,56 @@ class PinnedPanelOperationsTest {
         // Clearing an existing group's name persists as empty string.
         val (_, clearedGroups) = PinnedPanelOperations.renameGroup(reconciled, "g-browsers", "   ")
         assertEquals("", clearedGroups.first().name)
+    }
+
+    @Test
+    fun drawerGroup_staysAnchoredAtTargetAppSlotInsteadOfMovingToG() {
+        val alpha = info("a", "Alpha")
+        val camera = info("c", "Camera")
+        val gallery = info("g", "Gallery")
+        val notes = info("n", "Notes")
+        val whatsapp = info("w", "WhatsApp")
+        val zeta = info("z", "Zeta")
+        val allApps = listOf(alpha, camera, gallery, notes, whatsapp, zeta)
+
+        val initial = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(null, null, null, null),
+            drawerGroups = emptyList(),
+            installedApps = allApps,
+        )
+
+        // Drop Alpha onto WhatsApp -> new group named "Group" must stay in WhatsApp's slot (not 'G').
+        val (slots1, groups1) = PinnedPanelOperations.groupIntoDrawerItem(
+            panel = initial,
+            draggedApp = Item.App(alpha.key),
+            fromPinnedSlot = null,
+            targetItem = Item.App(whatsapp.key),
+            groupId = "g-wa",
+            defaultName = "Group",
+        )
+        val afterCreate = PinnedPanelOperations.reconcile(1, slots1, groups1, allApps)
+        val createdGroup = afterCreate.drawerGroups.single()
+        assertEquals(whatsapp.key, createdGroup.anchorKey)
+        assertEquals(
+            listOf(
+                Item.App(camera.key),
+                Item.App(gallery.key),
+                Item.App(notes.key),
+                createdGroup,
+                Item.App(zeta.key),
+            ),
+            afterCreate.drawerItems,
+        )
+
+        // Reordering apps inside the group (Alpha first) still keeps it anchored at WhatsApp's slot.
+        val (slots2, groups2) = PinnedPanelOperations.reorderInGroup(afterCreate, "g-wa", 0, 1)
+        val afterReorder = PinnedPanelOperations.reconcile(1, slots2, groups2, allApps)
+        assertEquals(3, afterReorder.drawerItems.indexOfFirst { it is Item.Group })
+
+        // Renaming the group still keeps it anchored at WhatsApp's slot.
+        val (slots3, groups3) = PinnedPanelOperations.renameGroup(afterReorder, "g-wa", "Chat")
+        val afterRename = PinnedPanelOperations.reconcile(1, slots3, groups3, allApps)
+        assertEquals(3, afterRename.drawerItems.indexOfFirst { it is Item.Group })
     }
 }

@@ -69,7 +69,11 @@ object PinnedPanelOperations {
                 key in appsByKey && seenKeys.add(key)
             }
             if (validApps.size >= 2) {
-                validDrawerGroups += group.copy(apps = validApps)
+                val resolvedAnchor = group.anchorKey?.takeIf { it in validApps }
+                validDrawerGroups += group.copy(
+                    apps = validApps,
+                    anchorKey = resolvedAnchor,
+                )
             } else if (validApps.size == 1) {
                 // Dissolve back into standalone alphabetical app below (unmark seen so it is added).
                 seenKeys.remove(validApps.first())
@@ -83,16 +87,21 @@ object PinnedPanelOperations {
         val drawerComparator = compareBy<Item, String>(String.CASE_INSENSITIVE_ORDER) { item ->
             when (item) {
                 is Item.App -> appsByKey[item.key]?.label ?: item.key.packageName
-                is Item.Group -> item.name.ifBlank {
-                    item.apps.firstOrNull()?.let { firstKey ->
-                        appsByKey[firstKey]?.label ?: firstKey.packageName
-                    } ?: item.id
+                is Item.Group -> {
+                    val anchor = item.anchorKey?.takeIf { it in appsByKey }
+                        ?: item.apps.firstOrNull()
+                    anchor?.let { appsByKey[it]?.label ?: it.packageName }
+                        ?: item.name.ifBlank { item.id }
                 }
             }
         }.thenBy { item ->
             when (item) {
                 is Item.App -> item.key.packageName
-                is Item.Group -> item.id
+                is Item.Group -> {
+                    val anchor = item.anchorKey?.takeIf { it in appsByKey }
+                        ?: item.apps.firstOrNull()
+                    anchor?.packageName ?: item.id
+                }
             }
         }
 
@@ -235,6 +244,7 @@ object PinnedPanelOperations {
                     id = groupId,
                     name = defaultName,
                     apps = listOf(target.key, draggedApp.key),
+                    anchorKey = target.key,
                 )
             }
 
@@ -273,6 +283,7 @@ object PinnedPanelOperations {
                     id = groupId,
                     name = defaultName,
                     apps = listOf(targetItem.key, draggedApp.key),
+                    anchorKey = targetItem.key,
                 )
             }
 
