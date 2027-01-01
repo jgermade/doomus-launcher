@@ -6,11 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.doomus.launcher.data.WidgetHostController
+import com.doomus.launcher.model.ThemeMode
 import com.doomus.launcher.ui.LauncherScreen
 import com.doomus.launcher.ui.theme.DoomusTheme
 import java.text.SimpleDateFormat
@@ -119,7 +121,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by app.launcherController.uiState.collectAsStateWithLifecycle()
-            DoomusTheme(accentColor = Color(uiState.appearance.accentColor)) {
+            val systemDark = isSystemInDarkTheme()
+            val isDarkTheme = when (uiState.appearance.themeMode) {
+                ThemeMode.Dark -> true
+                ThemeMode.Light -> false
+                ThemeMode.System -> systemDark
+            }
+            DoomusTheme(
+                accentColor = Color(uiState.appearance.accentColor),
+                darkTheme = isDarkTheme,
+            ) {
                 LauncherScreen(
                     controller = app.launcherController,
                     iconCache = app.iconCache,

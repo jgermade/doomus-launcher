@@ -78,6 +78,7 @@ import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.GroupPopupPositioning
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.PackageUserKey
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 
 @Composable
 fun GroupOverlay(
@@ -226,6 +227,7 @@ fun GroupOverlay(
             }
 
             // Rounded folder box containing strictly the group's icons.
+            val doomusColors = LocalDoomusColors.current
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,8 +235,8 @@ fun GroupOverlay(
                         onCardBoundsChanged(coords.boundsInRoot())
                     }
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xF21A1E28))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(26.dp))
+                    .background(doomusColors.popupBg)
+                    .border(1.dp, doomusColors.popupBorder, RoundedCornerShape(26.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

@@ -104,6 +104,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -142,6 +143,7 @@ import com.doomus.launcher.model.PanelSnapDetent
 import com.doomus.launcher.model.PanelSnapPhysics
 import com.doomus.launcher.model.PinnedPanelOperations
 import com.doomus.launcher.model.Placement
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -1650,9 +1652,16 @@ fun LauncherScreen(
                 panelState.currentValue == PanelDetent.Closed &&
                 openProgress < 0.02f,
         )
+        val doomusColors = LocalDoomusColors.current
         val overlayAlpha = (appearance.overlayAlpha * overlayProgress) +
             (if (showDesktopDropZone) 0.08f else 0f)
-        val overlayBgColor = Color(appearance.overlayBgColor)
+        val overlayBgColor = Color(appearance.effectiveOverlayBgColor(doomusColors.isDark))
+        val isLightOverlay = overlayBgColor.luminance() > 0.5f && appearance.overlayAlpha >= 0.25f
+        val overlayTextColor = if (isLightOverlay) {
+            Color(0xFF141821).copy(alpha = 0.88f)
+        } else {
+            Color.White.copy(alpha = 0.92f)
+        }
         val overlayBlurRadius = appearance.overlayBlurDp.dp * overlayProgress
         val effectivePanelDetent = targetOverlayDetent ?: panelState.currentValue
         val isPanelExpanded = effectivePanelDetent != PanelDetent.Closed
@@ -1862,7 +1871,7 @@ fun LauncherScreen(
                     text = stringResource(R.string.desktop_drop_zone),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = overlayTextColor,
                 )
             }
         } else if (
@@ -1901,6 +1910,7 @@ fun LauncherScreen(
                 ) {
                     TopBarActionButton(
                         active = isSettingsOpen,
+                        lightSurface = isLightOverlay,
                         contentDescription = menuDesc,
                         onClick = {
                             appContextMenu = null
@@ -1910,13 +1920,14 @@ fun LauncherScreen(
                     ) {
                         HamburgerMenuIcon(
                             isSettingsOpen = isSettingsOpen,
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = overlayTextColor,
                             modifier = Modifier.size(20.dp),
                         )
                     }
 
                     TopBarActionButton(
                         active = widgetsActive,
+                        lightSurface = isLightOverlay,
                         contentDescription = widgetsDesc,
                         onClick = {
                             appContextMenu = null
@@ -1936,7 +1947,7 @@ fun LauncherScreen(
                     ) {
                         WidgetsGridIcon(
                             color = if (widgetsActive) MaterialTheme.colorScheme.primary
-                            else Color.White.copy(alpha = 0.92f),
+                            else overlayTextColor,
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -1950,6 +1961,7 @@ fun LauncherScreen(
                     if (uiState.hasWorkProfile) {
                         TopBarActionButton(
                             active = workActive,
+                            lightSurface = isLightOverlay,
                             contentDescription = workDesc,
                             onClick = {
                                 appContextMenu = null
@@ -1960,7 +1972,7 @@ fun LauncherScreen(
                         ) {
                             WorkProfileBriefcaseIcon(
                                 color = if (workActive) MaterialTheme.colorScheme.primary
-                                else Color.White.copy(alpha = 0.92f),
+                                else overlayTextColor,
                                 modifier = Modifier.size(19.dp),
                             )
                         }
@@ -1968,6 +1980,7 @@ fun LauncherScreen(
 
                     TopBarActionButton(
                         active = false,
+                        lightSurface = isLightOverlay,
                         contentDescription = searchDesc,
                         onClick = {
                             appContextMenu = null
@@ -1977,7 +1990,7 @@ fun LauncherScreen(
                         },
                     ) {
                         SearchMagnifierIcon(
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = overlayTextColor,
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -1986,7 +1999,7 @@ fun LauncherScreen(
         }
 
         // Layer 3: Unified panel sheet; slides horizontally into Settings (including bottom bar).
-        val panelBgColor = Color(appearance.panelBgColor)
+        val panelBgColor = Color(appearance.effectivePanelBgColor(doomusColors.isDark))
         val panelBgAlpha = (appearance.panelAlpha * (0.88f + 0.12f * openProgress)).coerceIn(0.10f, 1f)
         Column(
             modifier = Modifier
@@ -2034,7 +2047,7 @@ fun LauncherScreen(
                         .width(40.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color(0x66FFFFFF)),
+                        .background(doomusColors.handle),
                 )
             }
 
@@ -2821,11 +2834,12 @@ private fun DraggablePinnedDivider(
         onDispose { currentOnResizingChanged(false) }
     }
 
+    val doomusColors = LocalDoomusColors.current
     val accentColor = MaterialTheme.colorScheme.primary
     val baseLineColor = if (highlightUnpin) {
         accentColor.copy(alpha = 0.7f)
     } else {
-        Color(0x33FFFFFF)
+        doomusColors.divider
     }
     val description = stringResource(R.string.divider_drag_description)
 
@@ -2966,22 +2980,25 @@ private fun DraggablePinnedDivider(
 @Composable
 private fun TopBarActionButton(
     active: Boolean,
+    lightSurface: Boolean,
     contentDescription: String,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val inactiveBg = if (lightSurface) Color(0x99FFFFFF) else Color(0x28FFFFFF)
+    val inactiveBorder = if (lightSurface) Color(0x240F172A) else Color(0x33FFFFFF)
     Box(
         modifier = Modifier
             .size(42.dp)
             .clip(CircleShape)
             .background(
                 if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                else Color(0x28FFFFFF),
+                else inactiveBg,
             )
             .border(
                 width = 1.dp,
                 color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                else Color(0x33FFFFFF),
+                else inactiveBorder,
                 shape = CircleShape,
             )
             .clickable(onClick = onClick)
@@ -3025,7 +3042,7 @@ private fun DrawerSearchBar(
         modifier = modifier
             .height(46.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x24FFFFFF))
+            .background(LocalDoomusColors.current.searchBarBg)
             .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

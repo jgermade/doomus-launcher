@@ -57,6 +57,8 @@ import com.doomus.launcher.data.IconPackInfo
 import com.doomus.launcher.data.IconPackManager
 import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.GeneralSettings
+import com.doomus.launcher.model.ThemeMode
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 import kotlin.math.roundToInt
 
 enum class SettingsSection {
@@ -147,7 +149,7 @@ fun SettingsPanel(
                                     .fillMaxWidth()
                                     .padding(vertical = 12.dp)
                                     .height(1.dp)
-                                    .background(Color(0x1CFFFFFF)),
+                                    .background(LocalDoomusColors.current.subtleBorder),
                             )
 
                             SettingsToggleRow(
@@ -164,7 +166,7 @@ fun SettingsPanel(
                                     .fillMaxWidth()
                                     .padding(vertical = 12.dp)
                                     .height(1.dp)
-                                    .background(Color(0x1CFFFFFF)),
+                                    .background(LocalDoomusColors.current.subtleBorder),
                             )
 
                             SettingsToggleRow(
@@ -215,8 +217,8 @@ fun SettingsPanel(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0x1EFFFFFF))
-                                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp))
+                                        .background(LocalDoomusColors.current.chipUnselectedBg)
+                                        .border(1.dp, LocalDoomusColors.current.divider, RoundedCornerShape(12.dp))
                                         .clickable(onClick = onImportBackup)
                                         .padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center,
@@ -248,6 +250,54 @@ fun SettingsPanel(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    // 0. Theme (Dark / Light / System)
+                    item(key = "appearance-theme") {
+                        SettingsGroupCard(title = stringResource(R.string.appearance_group_theme)) {
+                            val options = listOf(
+                                ThemeMode.Dark to stringResource(R.string.appearance_theme_dark),
+                                ThemeMode.Light to stringResource(R.string.appearance_theme_light),
+                                ThemeMode.System to stringResource(R.string.appearance_theme_system),
+                            )
+                            val doomusColors = LocalDoomusColors.current
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                for ((mode, label) in options) {
+                                    val selected = appearance.themeMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                                                else doomusColors.chipUnselectedBg,
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (selected) MaterialTheme.colorScheme.primary
+                                                else Color.Transparent,
+                                                shape = RoundedCornerShape(12.dp),
+                                            )
+                                            .clickable {
+                                                onUpdateAppearance { it.withThemeMode(mode) }
+                                            }
+                                            .padding(vertical = 9.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // 1. Sizes
                     item(key = "appearance-sizes") {
                         SettingsGroupCard(title = stringResource(R.string.appearance_group_sizes)) {
@@ -265,6 +315,7 @@ fun SettingsPanel(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    val doomusColors = LocalDoomusColors.current
                                     for (cols in AppearanceSettings.MIN_GRID_COLUMNS..AppearanceSettings.MAX_GRID_COLUMNS) {
                                         val selected = appearance.gridColumns == cols
                                         Box(
@@ -272,7 +323,7 @@ fun SettingsPanel(
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .background(
                                                     if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                                                    else Color(0x1FFFFFFF),
+                                                    else doomusColors.chipUnselectedBg,
                                                 )
                                                 .border(
                                                     width = 1.dp,
@@ -334,7 +385,7 @@ fun SettingsPanel(
                                     .fillMaxWidth()
                                     .padding(vertical = 10.dp)
                                     .height(1.dp)
-                                    .background(Color(0x1CFFFFFF)),
+                                    .background(LocalDoomusColors.current.subtleBorder),
                             )
 
                             SettingsToggleRow(
@@ -389,10 +440,26 @@ fun SettingsPanel(
 
                     // 3. Colors (accent + drawer & overlay background)
                     item(key = "appearance-colors") {
+                        val isDark = LocalDoomusColors.current.isDark
+                        val accentPresets = if (isDark) {
+                            AppearanceSettings.ACCENT_COLOR_PRESETS
+                        } else {
+                            AppearanceSettings.LIGHT_ACCENT_COLOR_PRESETS
+                        }
+                        val panelPresets = if (isDark) {
+                            AppearanceSettings.PANEL_COLOR_PRESETS
+                        } else {
+                            AppearanceSettings.LIGHT_PANEL_COLOR_PRESETS
+                        }
+                        val overlayPresets = if (isDark) {
+                            AppearanceSettings.OVERLAY_COLOR_PRESETS
+                        } else {
+                            AppearanceSettings.LIGHT_OVERLAY_COLOR_PRESETS
+                        }
                         SettingsGroupCard(title = stringResource(R.string.appearance_group_colors)) {
                             ColorSwatchRow(
                                 label = stringResource(R.string.appearance_accent_color),
-                                presets = AppearanceSettings.ACCENT_COLOR_PRESETS,
+                                presets = accentPresets,
                                 selectedColor = appearance.accentColor,
                                 onSelectColor = { color ->
                                     onUpdateAppearance { it.copy(accentColor = color) }
@@ -403,8 +470,8 @@ fun SettingsPanel(
 
                             ColorSwatchRow(
                                 label = stringResource(R.string.appearance_drawer_bg),
-                                presets = AppearanceSettings.PANEL_COLOR_PRESETS,
-                                selectedColor = appearance.panelBgColor,
+                                presets = panelPresets,
+                                selectedColor = appearance.effectivePanelBgColor(isDark),
                                 onSelectColor = { color ->
                                     onUpdateAppearance { it.copy(panelBgColor = color) }
                                 },
@@ -414,8 +481,8 @@ fun SettingsPanel(
 
                             ColorSwatchRow(
                                 label = stringResource(R.string.appearance_overlay_bg),
-                                presets = AppearanceSettings.OVERLAY_COLOR_PRESETS,
-                                selectedColor = appearance.overlayBgColor,
+                                presets = overlayPresets,
+                                selectedColor = appearance.effectiveOverlayBgColor(isDark),
                                 onSelectColor = { color ->
                                     onUpdateAppearance { it.copy(overlayBgColor = color) }
                                 },
@@ -487,14 +554,15 @@ private fun SettingsBottomMenu(
     onBackToDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val doomusColors = LocalDoomusColors.current
     val backDescription = stringResource(R.string.settings_back_to_drawer)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x28FFFFFF))
-            .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(18.dp))
+            .background(doomusColors.pillBg)
+            .border(1.dp, doomusColors.pillBorder, RoundedCornerShape(18.dp))
             .padding(4.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -591,6 +659,7 @@ private fun SettingsToggleRow(
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
+        val doomusColors = LocalDoomusColors.current
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -598,8 +667,8 @@ private fun SettingsToggleRow(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = Color(0x33FFFFFF),
-                uncheckedBorderColor = Color(0x44FFFFFF),
+                uncheckedTrackColor = doomusColors.switchUncheckedTrack,
+                uncheckedBorderColor = doomusColors.switchUncheckedBorder,
             ),
         )
     }
@@ -633,18 +702,19 @@ private fun IconPackOptionRow(
     iconBitmap: ImageBitmap?,
     onClick: () -> Unit,
 ) {
+    val doomusColors = LocalDoomusColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(
                 if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                else Color(0x14FFFFFF),
+                else doomusColors.subtleBg,
             )
             .border(
                 width = 1.dp,
                 color = if (selected) MaterialTheme.colorScheme.primary
-                else Color(0x1CFFFFFF),
+                else doomusColors.subtleBorder,
                 shape = RoundedCornerShape(12.dp),
             )
             .clickable(onClick = onClick)
@@ -664,7 +734,7 @@ private fun IconPackOptionRow(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0x26FFFFFF)),
+                    .background(doomusColors.badgeBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -702,12 +772,13 @@ private fun SettingsGroupCard(
     title: String,
     content: @Composable () -> Unit,
 ) {
+    val doomusColors = LocalDoomusColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x1AFFFFFF))
-            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(18.dp))
+            .background(doomusColors.cardBg)
+            .border(1.dp, doomusColors.cardBorder, RoundedCornerShape(18.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
@@ -748,6 +819,7 @@ private fun SettingsSliderRow(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        val doomusColors = LocalDoomusColors.current
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
@@ -756,7 +828,7 @@ private fun SettingsSliderRow(
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = Color(0x33FFFFFF),
+                inactiveTrackColor = doomusColors.sliderInactiveTrack,
             ),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -784,6 +856,7 @@ private fun ColorSwatchRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val doomusColors = LocalDoomusColors.current
             for (preset in presets) {
                 val selected = preset == selectedColor
                 Box(
@@ -793,7 +866,7 @@ private fun ColorSwatchRow(
                         .border(
                             width = if (selected) 2.5.dp else 1.dp,
                             color = if (selected) MaterialTheme.colorScheme.primary
-                            else Color(0x44FFFFFF),
+                            else doomusColors.swatchUnselectedBorder,
                             shape = CircleShape,
                         )
                         .padding(3.dp)

@@ -30,8 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -42,6 +44,7 @@ import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.Item
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 
 @Composable
 fun CachedAppIcon(
@@ -88,10 +91,11 @@ fun GroupIconPreview(
     highlighted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val doomusColors = LocalDoomusColors.current
     val previewApps = remember(group.apps) { group.apps.take(4) }
     val miniIconSize = ((size - 16.dp) / 2).coerceAtLeast(12.dp)
     val borderColor by animateColorAsState(
-        targetValue = if (highlighted) MaterialTheme.colorScheme.primary else Color(0x33FFFFFF),
+        targetValue = if (highlighted) MaterialTheme.colorScheme.primary else doomusColors.groupIconBorder,
         label = "groupBorder",
     )
 
@@ -99,7 +103,7 @@ fun GroupIconPreview(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x55283040))
+            .background(doomusColors.groupIconBg)
             .border(width = if (highlighted) 2.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(16.dp))
             .padding(6.dp),
         contentAlignment = Alignment.Center,
@@ -144,8 +148,11 @@ fun PanelItemTile(
     hasNotification: Boolean = false,
     iconSize: Dp = 52.dp,
     labelSize: TextUnit = 12.sp,
+    labelColor: Color = MaterialTheme.colorScheme.onSurface,
+    labelShadow: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val doomusColors = LocalDoomusColors.current
     val scale by animateFloatAsState(
         targetValue = when {
             isGroupArmed -> 1.1f
@@ -157,7 +164,7 @@ fun PanelItemTile(
     val highlightColor by animateColorAsState(
         targetValue = when {
             isGroupArmed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-            isReorderTarget -> Color(0x26FFFFFF)
+            isReorderTarget -> doomusColors.reorderHighlight
             else -> Color.Transparent
         },
         label = "tileHighlight",
@@ -222,8 +229,19 @@ fun PanelItemTile(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize),
-                color = MaterialTheme.colorScheme.onBackground,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = labelSize,
+                    shadow = if (labelShadow) {
+                        Shadow(
+                            color = Color(0xA6000000),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 4f,
+                        )
+                    } else {
+                        null
+                    },
+                ),
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -242,11 +260,12 @@ fun EmptyPinnedSlotTile(
     labelSize: TextUnit = 12.sp,
     modifier: Modifier = Modifier,
 ) {
+    val doomusColors = LocalDoomusColors.current
     val borderColor by animateColorAsState(
         targetValue = when {
             isDropTarget -> MaterialTheme.colorScheme.primary
-            isDragging -> Color(0x44FFFFFF)
-            showSubtleOutline -> Color(0x1CFFFFFF)
+            isDragging -> doomusColors.emptySlotBorderDrag
+            showSubtleOutline -> doomusColors.emptySlotBorderSubtle
             else -> Color.Transparent
         },
         label = "emptySlotBorder",
@@ -254,8 +273,8 @@ fun EmptyPinnedSlotTile(
     val fillColor by animateColorAsState(
         targetValue = when {
             isDropTarget -> MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-            isDragging -> Color(0x12FFFFFF)
-            showSubtleOutline -> Color(0x08FFFFFF)
+            isDragging -> doomusColors.emptySlotFillDrag
+            showSubtleOutline -> doomusColors.emptySlotFillSubtle
             else -> Color.Transparent
         },
         label = "emptySlotFill",
@@ -300,6 +319,7 @@ fun FloatingDragPreview(
     cacheVersion: Long,
     modifier: Modifier = Modifier,
 ) {
+    val doomusColors = LocalDoomusColors.current
     val label = when (item) {
         is Item.App -> appsByKey[item.key]?.label ?: item.key.packageName
         is Item.Group -> item.name
@@ -308,7 +328,7 @@ fun FloatingDragPreview(
         modifier = modifier
             .scale(1.12f)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xB316181D))
+            .background(doomusColors.dragGhostBg)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -348,11 +368,12 @@ fun FloatingWidgetDragPreview(
     heightCells: Int,
     modifier: Modifier = Modifier,
 ) {
+    val doomusColors = LocalDoomusColors.current
     Column(
         modifier = modifier
             .scale(1.06f)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xCC182030))
+            .background(doomusColors.widgetDragGhostBg)
             .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -360,7 +381,7 @@ fun FloatingWidgetDragPreview(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -377,11 +398,12 @@ fun FloatingWidgetDragPreview(
 fun NotificationDot(
     modifier: Modifier = Modifier,
 ) {
+    val doomusColors = LocalDoomusColors.current
     Box(
         modifier = modifier
             .size(11.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)
-            .border(1.5.dp, Color(0xFF14171F), CircleShape),
+            .border(1.5.dp, doomusColors.notificationDotBorder, CircleShape),
     )
 }

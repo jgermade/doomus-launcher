@@ -506,6 +506,8 @@ private fun DesktopGridPage(
                             hasNotification = shortcutHasBadge,
                             iconSize = iconSize,
                             labelSize = labelSize,
+                            labelColor = Color.White,
+                            labelShadow = true,
                             modifier = Modifier
                                 .clickable(enabled = dragSession == null && resizingWidgetId == null) {
                                     when (val target = desktopItem.item) {

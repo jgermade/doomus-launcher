@@ -52,6 +52,7 @@ import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.model.AppShortcutItem
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.ContextMenuPositioning
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 
 enum class AppMenuLocation {
     Pinned,
@@ -137,6 +138,7 @@ fun AppContextMenuOverlay(
             gapPx = gapPx,
         )
 
+        val doomusColors = LocalDoomusColors.current
         Column(
             modifier = Modifier
                 .offset { IntOffset(offset.x, offset.y) }
@@ -144,8 +146,8 @@ fun AppContextMenuOverlay(
                 .onSizeChanged { measuredSize = it }
                 .shadow(elevation = 16.dp, shape = RoundedCornerShape(20.dp))
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF5191E29))
-                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
+                .background(doomusColors.popupBg)
+                .border(1.dp, doomusColors.popupBorder, RoundedCornerShape(20.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -242,8 +244,8 @@ fun AppContextMenuOverlay(
             if (canUninstall) {
                 ContextMenuRow(
                     label = stringResource(R.string.context_menu_uninstall),
-                    tint = Color(0xFFFF7A85),
-                    icon = { TrashGlyphIcon(color = Color(0xFFFF7A85)) },
+                    tint = doomusColors.danger,
+                    icon = { TrashGlyphIcon(color = doomusColors.danger) },
                     onClick = {
                         onDismiss()
                         onUninstallClick(state.key)
@@ -261,7 +263,7 @@ private fun ContextMenuDivider() {
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .height(1.dp)
-            .background(Color(0x1FFFFFFF)),
+            .background(LocalDoomusColors.current.subtleBorder),
     )
 }
 

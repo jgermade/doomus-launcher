@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.doomus.launcher.R
 import com.doomus.launcher.model.ContextMenuPositioning
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 
 data class DesktopContextMenuState(
     val anchorRoot: Offset,
@@ -124,6 +125,7 @@ fun DesktopContextMenuOverlay(
             gapPx = gapPx,
         )
 
+        val doomusColors = LocalDoomusColors.current
         Column(
             modifier = Modifier
                 .offset { IntOffset(offset.x, offset.y) }
@@ -131,8 +133,8 @@ fun DesktopContextMenuOverlay(
                 .onSizeChanged { measuredSize = it }
                 .shadow(elevation = 16.dp, shape = RoundedCornerShape(20.dp))
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF5191E29))
-                .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
+                .background(doomusColors.popupBg)
+                .border(1.dp, doomusColors.popupBorder, RoundedCornerShape(20.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

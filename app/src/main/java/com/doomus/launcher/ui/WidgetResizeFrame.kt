@@ -36,6 +36,7 @@ import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Placement
 import com.doomus.launcher.model.WidgetResizeConstraints
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 import com.doomus.launcher.model.WidgetResizeEdge
 import com.doomus.launcher.model.WidgetSizing
 import kotlin.math.roundToInt
@@ -211,12 +212,13 @@ fun WidgetResizeFrame(
         }
         val barX = frameX.coerceIn(0.dp, (colStep * (desktopGrid.columns - 2)).coerceAtLeast(0.dp))
 
+        val doomusColors = LocalDoomusColors.current
         Row(
             modifier = Modifier
                 .offset(x = barX, y = barY)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xEE181D27))
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                .background(doomusColors.popupBg)
+                .border(1.dp, doomusColors.popupBorder, RoundedCornerShape(18.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -233,7 +235,7 @@ fun WidgetResizeFrame(
             }
             WidgetActionChip(
                 label = stringResource(R.string.widget_remove_action),
-                tint = Color(0xFFFF7A85),
+                tint = doomusColors.danger,
                 onClick = {
                     onDismiss()
                     onRemove(appWidgetId)

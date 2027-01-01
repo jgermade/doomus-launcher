@@ -65,6 +65,7 @@ import com.doomus.launcher.data.WidgetProviderItem
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopGridConfig
+import com.doomus.launcher.ui.theme.LocalDoomusColors
 
 @Composable
 fun WidgetPicker(
@@ -117,6 +118,7 @@ fun WidgetPicker(
         }
     }
 
+    val doomusColors = LocalDoomusColors.current
     Column(modifier = modifier.fillMaxSize()) {
         // Inline widget filter bar
         Box(
@@ -125,8 +127,8 @@ fun WidgetPicker(
                 .padding(horizontal = 16.dp, vertical = 6.dp)
                 .height(42.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0x22FFFFFF))
-                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(14.dp))
+                .background(doomusColors.searchBarBg)
+                .border(1.dp, doomusColors.pillBorder, RoundedCornerShape(14.dp))
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -262,12 +264,13 @@ private fun AppWidgetGroupCard(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
 ) {
+    val doomusColors = LocalDoomusColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x1EFFFFFF))
-            .border(1.dp, Color(0x18FFFFFF), RoundedCornerShape(18.dp)),
+            .background(doomusColors.cardBg)
+            .border(1.dp, doomusColors.cardBorder, RoundedCornerShape(18.dp)),
     ) {
         Row(
             modifier = Modifier
@@ -327,7 +330,7 @@ private fun AppWidgetGroupCard(
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(Color(0x26FFFFFF))
+                    .background(doomusColors.badgeBg)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
@@ -395,6 +398,7 @@ private fun WidgetProviderCard(
         previewBitmap = widgetHostController.loadPreviewBitmap(item, densityDpi)
     }
 
+    val doomusColors = LocalDoomusColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -402,8 +406,8 @@ private fun WidgetProviderCard(
                 cardCoords = coords
             }
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x28141820))
-            .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(14.dp))
+            .background(doomusColors.widgetCardInnerBg)
+            .border(1.dp, doomusColors.subtleBorder, RoundedCornerShape(14.dp))
             .pointerInput(item.stableId) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { localOffset ->
@@ -483,7 +487,7 @@ private fun WidgetProviderCard(
                     .fillMaxWidth()
                     .heightIn(min = 52.dp, max = 112.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x18FFFFFF))
+                    .background(doomusColors.widgetPreviewBg)
                     .padding(8.dp),
                 contentAlignment = Alignment.Center,
             ) {

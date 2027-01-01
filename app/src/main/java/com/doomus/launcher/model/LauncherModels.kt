@@ -59,7 +59,15 @@ data class GeneralSettings(
 )
 
 @Serializable
+enum class ThemeMode {
+    Dark,
+    Light,
+    System,
+}
+
+@Serializable
 data class AppearanceSettings(
+    val themeMode: ThemeMode = ThemeMode.Dark,
     val gridColumns: Int = DEFAULT_GRID_COLUMNS,
     val iconSizeDp: Int = DEFAULT_ICON_SIZE_DP,
     val labelSizeSp: Int = DEFAULT_LABEL_SIZE_SP,
@@ -82,6 +90,74 @@ data class AppearanceSettings(
         iconPackPackage = iconPackPackage?.takeIf { it.isNotBlank() },
     )
 
+    fun withThemeMode(mode: ThemeMode): AppearanceSettings {
+        return when (mode) {
+            ThemeMode.Light -> copy(
+                themeMode = mode,
+                panelBgColor = if (panelBgColor in PANEL_COLOR_PRESETS) {
+                    DEFAULT_LIGHT_PANEL_BG_COLOR
+                } else {
+                    panelBgColor
+                },
+                overlayBgColor = if (overlayBgColor in OVERLAY_COLOR_PRESETS) {
+                    DEFAULT_LIGHT_OVERLAY_BG_COLOR
+                } else {
+                    overlayBgColor
+                },
+                accentColor = if (accentColor == DARK_SILVER_ACCENT) {
+                    DEFAULT_LIGHT_ACCENT_COLOR
+                } else {
+                    accentColor
+                },
+            )
+
+            ThemeMode.Dark -> copy(
+                themeMode = mode,
+                panelBgColor = if (panelBgColor in LIGHT_PANEL_COLOR_PRESETS) {
+                    DEFAULT_PANEL_BG_COLOR
+                } else {
+                    panelBgColor
+                },
+                overlayBgColor = if (overlayBgColor in LIGHT_ONLY_OVERLAY_COLOR_PRESETS) {
+                    DEFAULT_OVERLAY_BG_COLOR
+                } else {
+                    overlayBgColor
+                },
+                accentColor = if (accentColor == LIGHT_SLATE_ACCENT) {
+                    DEFAULT_ACCENT_COLOR
+                } else {
+                    accentColor
+                },
+            )
+
+            ThemeMode.System -> copy(themeMode = mode)
+        }
+    }
+
+    fun effectivePanelBgColor(isDarkTheme: Boolean): Long {
+        return if (isDarkTheme) {
+            if (panelBgColor in LIGHT_PANEL_COLOR_PRESETS) DEFAULT_PANEL_BG_COLOR else panelBgColor
+        } else {
+            if (panelBgColor in PANEL_COLOR_PRESETS) DEFAULT_LIGHT_PANEL_BG_COLOR else panelBgColor
+        }
+    }
+
+    fun effectiveOverlayBgColor(isDarkTheme: Boolean): Long {
+        return if (isDarkTheme) {
+            if (overlayBgColor in LIGHT_ONLY_OVERLAY_COLOR_PRESETS) {
+                DEFAULT_OVERLAY_BG_COLOR
+            } else {
+                overlayBgColor
+            }
+        } else {
+            if (themeMode == ThemeMode.System && overlayBgColor in OVERLAY_COLOR_PRESETS) {
+                DEFAULT_LIGHT_OVERLAY_BG_COLOR
+            } else {
+                overlayBgColor
+            }
+        }
+    }
+
     companion object {
         const val MIN_GRID_COLUMNS = 4
         const val MAX_GRID_COLUMNS = 6
@@ -96,13 +172,18 @@ data class AppearanceSettings(
         const val DEFAULT_LABEL_SIZE_SP = 12
 
         const val DEFAULT_ACCENT_COLOR = 0xFF58A6FFL
+        const val DEFAULT_LIGHT_ACCENT_COLOR = 0xFF2563EBL
+        private const val DARK_SILVER_ACCENT = 0xFFE2E8F0L
+        private const val LIGHT_SLATE_ACCENT = 0xFF334155L
 
         const val DEFAULT_PANEL_BG_COLOR = 0xFF14171FL
+        const val DEFAULT_LIGHT_PANEL_BG_COLOR = 0xFFF4F6FAL
         const val MIN_PANEL_ALPHA = 0.15f
         const val MAX_PANEL_ALPHA = 1.0f
         const val DEFAULT_PANEL_ALPHA = 0.94f
 
         const val DEFAULT_OVERLAY_BG_COLOR = 0xFF000000L
+        const val DEFAULT_LIGHT_OVERLAY_BG_COLOR = 0xFFF0F4FAL
         const val MIN_OVERLAY_ALPHA = 0.0f
         const val MAX_OVERLAY_ALPHA = 0.85f
         const val DEFAULT_OVERLAY_ALPHA = 0.56f
@@ -120,7 +201,19 @@ data class AppearanceSettings(
             0xFFFB923CL, // Amber
             0xFFF87171L, // Coral Red
             0xFFFACC15L, // Gold
-            0xFFE2E8F0L, // Silver White
+            DARK_SILVER_ACCENT, // Silver White
+        )
+
+        val LIGHT_ACCENT_COLOR_PRESETS: List<Long> = listOf(
+            0xFF2563EBL, // Royal Blue
+            0xFF0284C7L, // Ocean Cyan
+            0xFF059669L, // Emerald
+            0xFF7C3AEDL, // Violet
+            0xFFDB2777L, // Rose
+            0xFFEA580CL, // Amber
+            0xFFDC2626L, // Crimson
+            0xFFCA8A04L, // Ochre Gold
+            LIGHT_SLATE_ACCENT, // Deep Slate
         )
 
         val PANEL_COLOR_PRESETS: List<Long> = listOf(
@@ -134,6 +227,17 @@ data class AppearanceSettings(
             0xFF2A2F3AL, // Graphite
         )
 
+        val LIGHT_PANEL_COLOR_PRESETS: List<Long> = listOf(
+            0xFFF4F6FAL, // Frost White (default)
+            0xFFFFFFFFL, // Pure White
+            0xFFE8EEF7L, // Ice Blue
+            0xFFF6F1E9L, // Warm Sand
+            0xFFEBF5EFL, // Mint Mist
+            0xFFF3ECF8L, // Soft Lavender
+            0xFFF9EDF1L, // Blush
+            0xFFE5E9F0L, // Cool Silver
+        )
+
         val OVERLAY_COLOR_PRESETS: List<Long> = listOf(
             0xFF000000L, // Pure Black (default)
             0xFF101522L, // Midnight Blue
@@ -142,6 +246,19 @@ data class AppearanceSettings(
             0xFF1F1815L, // Warm Dark
             0xFF1A1424L, // Dark Plum
             0xFF121E1AL, // Dark Forest
+        )
+
+        private val LIGHT_ONLY_OVERLAY_COLOR_PRESETS: List<Long> = listOf(
+            0xFFF0F4FAL, // Daylight Frost (default)
+            0xFFFFFFFFL, // Pure White Frost
+            0xFFE4ECF7L, // Sky Frost
+            0xFFF5EFE6L, // Warm Frost
+            0xFFEAF3EDL, // Mint Frost
+        )
+
+        val LIGHT_OVERLAY_COLOR_PRESETS: List<Long> = LIGHT_ONLY_OVERLAY_COLOR_PRESETS + listOf(
+            0xFF000000L, // Dark Scrim option
+            0xFF101522L, // Midnight Scrim option
         )
     }
 }
