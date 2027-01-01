@@ -6,15 +6,12 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1565,26 +1562,21 @@ fun LauncherScreen(
                 }
             }
 
-            // Bottom menu (Apps, Widgets, Search) pinned to the reachable bottom edge of the open panel.
-            AnimatedVisibility(
-                visible = isPanelOpen,
-                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
-            ) {
-                PanelBottomMenu(
-                    activeTab = uiState.activeTab,
-                    isSearchActive = uiState.isSearchActive,
-                    onSelectTab = controller::selectTab,
-                    onOpenSearch = controller::openSearch,
-                    onSearchQueryChange = controller::setSearchQuery,
-                    onCloseSearch = controller::closeSearch,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (dragSession != null) 0.35f else 1f)
-                        .imePadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
+            // Bottom menu (Apps, Widgets, Search) mounted directly at the bottom of the panel sheet
+            // so it rides in naturally with the sheet without any extra pop-in/expand animation.
+            PanelBottomMenu(
+                activeTab = uiState.activeTab,
+                isSearchActive = uiState.isSearchActive,
+                onSelectTab = controller::selectTab,
+                onOpenSearch = controller::openSearch,
+                onSearchQueryChange = controller::setSearchQuery,
+                onCloseSearch = controller::closeSearch,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (dragSession != null) 0.35f else 1f)
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
         }
 
         // Layer 4: Open group overlay (supports panel groups and desktop group shortcuts).
