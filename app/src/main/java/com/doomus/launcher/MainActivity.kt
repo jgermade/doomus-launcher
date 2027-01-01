@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.ui.LauncherScreen
 import com.doomus.launcher.ui.theme.DoomusTheme
@@ -34,7 +37,8 @@ class MainActivity : ComponentActivity() {
         app.iconCache.updateDensity(resources.displayMetrics.densityDpi)
 
         setContent {
-            DoomusTheme {
+            val uiState by app.launcherController.uiState.collectAsStateWithLifecycle()
+            DoomusTheme(accentColor = Color(uiState.appearance.accentColor)) {
                 LauncherScreen(
                     controller = app.launcherController,
                     iconCache = app.iconCache,

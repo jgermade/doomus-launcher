@@ -137,6 +137,7 @@ class LauncherController(
             drawerGroups = layout.drawerGroups,
             installedApps = installedApps,
             columns = appearance.gridColumns,
+            showPinnedInDrawer = layout.general.showPinnedInDrawer,
         )
         val visibleDrawerItems = if (!hasWorkProfile) {
             reconciled.drawerItems

@@ -477,6 +477,7 @@ class LauncherControllerTest {
                 gridColumns = 5,
                 iconSizeDp = 46,
                 labelSizeSp = 11,
+                accentColor = 0xFF34D399L,
                 panelBgColor = 0xFF0E1A2BL,
                 panelAlpha = 0.65f,
                 overlayBgColor = 0xFF101522L,
@@ -489,6 +490,7 @@ class LauncherControllerTest {
         assertEquals(5, updated.desktopGrid.columns)
         assertEquals(5, updated.pinnedSlots.size)
         assertEquals(46, updated.appearance.iconSizeDp)
+        assertEquals(0xFF34D399L, updated.appearance.accentColor)
         assertEquals(0xFF0E1A2BL, updated.appearance.panelBgColor)
         assertEquals(0.65f, updated.appearance.panelAlpha, 0.001f)
         assertEquals(0.40f, updated.appearance.overlayAlpha, 0.001f)
@@ -501,12 +503,25 @@ class LauncherControllerTest {
         assertEquals(4, reset.desktopGrid.columns)
         assertEquals(4, reset.pinnedSlots.size)
 
-        // General settings: collapseToDockOnReturn defaults to true and persists updates.
+        // General settings: collapseToDockOnReturn defaults true, showPinnedInDrawer defaults false.
         assertTrue(reset.general.collapseToDockOnReturn)
-        controller.updateGeneralSettings { it.copy(collapseToDockOnReturn = false) }
+        assertFalse(reset.general.showPinnedInDrawer)
+        controller.pinDrawerItemToSlot(Item.App(alpha.key), targetSlot = 0)
         runCurrent()
-        val updatedGeneral = controller.uiState.first { !it.general.collapseToDockOnReturn }
+        val pinnedHidden = controller.uiState.first { it.pinnedSlots[0] == Item.App(alpha.key) }
+        assertTrue(pinnedHidden.drawerItems.isEmpty())
+
+        controller.updateGeneralSettings {
+            it.copy(collapseToDockOnReturn = false, showPinnedInDrawer = true)
+        }
+        runCurrent()
+        val updatedGeneral = controller.uiState.first {
+            !it.general.collapseToDockOnReturn && it.general.showPinnedInDrawer
+        }
         assertFalse(updatedGeneral.general.collapseToDockOnReturn)
+        assertTrue(updatedGeneral.general.showPinnedInDrawer)
+        assertEquals(listOf(Item.App(alpha.key)), updatedGeneral.drawerItems)
         assertFalse(layoutRepo.layout.first().general.collapseToDockOnReturn)
+        assertTrue(layoutRepo.layout.first().general.showPinnedInDrawer)
     }
 }

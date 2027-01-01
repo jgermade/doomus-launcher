@@ -18,12 +18,14 @@ object PinnedPanelOperations {
 
     /**
      * Reconciles persisted [pinnedRows], [pinnedSlots], and [drawerGroups] against live
-     * [installedApps] under a strict single-inventory rule:
-     * - Every installed app appears at most once across pinned slots and alphabetical drawer.
+     * [installedApps]:
      * - Empty (`null`) pinned slots are preserved in-place so the dock/pinned grid keeps user gaps.
      * - Uninstalled apps are pruned; 1-app groups dissolve in-place (into a standalone App in the
      *   same pinned slot, or back into the alphabetical drawer).
-     * - All remaining apps and drawer groups are sorted alphabetically below the divider.
+     * - When [showPinnedInDrawer] is false (default), enforces single-inventory so pinned apps are
+     *   omitted from the alphabetical drawer below. When true, pinned apps remain visible below too.
+     * - All drawer apps and groups are sorted alphabetically below the divider (groups stay anchored
+     *   to their creation app slot).
      */
     fun reconcile(
         pinnedRows: Int,
@@ -31,6 +33,7 @@ object PinnedPanelOperations {
         drawerGroups: List<Item.Group>,
         installedApps: List<AppInfo>,
         columns: Int = DEFAULT_COLUMNS,
+        showPinnedInDrawer: Boolean = false,
     ): ReconciledPanel {
         val clampedRows = pinnedRows.coerceIn(
             LauncherLayout.MIN_PINNED_ROWS,
@@ -38,21 +41,21 @@ object PinnedPanelOperations {
         )
         val totalSlots = clampedRows * columns
         val appsByKey = installedApps.associateBy { it.key }
-        val seenKeys = hashSetOf<ComponentKey>()
+        val pinnedSeenKeys = hashSetOf<ComponentKey>()
 
         val reconciledPinned = MutableList<Item?>(totalSlots) { null }
         for (slotIndex in 0 until minOf(totalSlots, pinnedSlots.size)) {
             when (val item = pinnedSlots[slotIndex]) {
                 null -> Unit
                 is Item.App -> {
-                    if (item.key in appsByKey && seenKeys.add(item.key)) {
+                    if (item.key in appsByKey && pinnedSeenKeys.add(item.key)) {
                         reconciledPinned[slotIndex] = item
                     }
                 }
 
                 is Item.Group -> {
                     val validApps = item.apps.filter { key ->
-                        key in appsByKey && seenKeys.add(key)
+                        key in appsByKey && pinnedSeenKeys.add(key)
                     }
                     reconciledPinned[slotIndex] = when (validApps.size) {
                         0 -> null
@@ -63,10 +66,16 @@ object PinnedPanelOperations {
             }
         }
 
+        val drawerSeenKeys = if (showPinnedInDrawer) {
+            hashSetOf()
+        } else {
+            HashSet(pinnedSeenKeys)
+        }
+
         val validDrawerGroups = mutableListOf<Item.Group>()
         for (group in drawerGroups) {
             val validApps = group.apps.filter { key ->
-                key in appsByKey && seenKeys.add(key)
+                key in appsByKey && drawerSeenKeys.add(key)
             }
             if (validApps.size >= 2) {
                 val resolvedAnchor = group.anchorKey?.takeIf { it in validApps }
@@ -76,12 +85,12 @@ object PinnedPanelOperations {
                 )
             } else if (validApps.size == 1) {
                 // Dissolve back into standalone alphabetical app below (unmark seen so it is added).
-                seenKeys.remove(validApps.first())
+                drawerSeenKeys.remove(validApps.first())
             }
         }
 
         val standaloneDrawerApps = installedApps
-            .filter { seenKeys.add(it.key) }
+            .filter { drawerSeenKeys.add(it.key) }
             .map { Item.App(it.key) }
 
         val drawerComparator = compareBy<Item, String>(String.CASE_INSENSITIVE_ORDER) { item ->
@@ -181,6 +190,14 @@ object PinnedPanelOperations {
         val drawerGroups = panel.drawerGroups.toMutableList()
         if (item is Item.Group) {
             drawerGroups.removeAll { it.id == item.id }
+        } else if (item is Item.App) {
+            // Avoid duplicating an already-pinned app across two pinned slots when
+            // showPinnedInDrawer allows dragging it again from the alphabetical list.
+            for (i in slots.indices) {
+                if (i != targetSlot && slots[i] == item) {
+                    slots[i] = null
+                }
+            }
         }
 
         val displaced = slots[targetSlot]

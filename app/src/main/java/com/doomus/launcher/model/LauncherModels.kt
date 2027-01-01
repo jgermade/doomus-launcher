@@ -52,6 +52,7 @@ sealed interface DesktopItem {
 @Serializable
 data class GeneralSettings(
     val collapseToDockOnReturn: Boolean = true,
+    val showPinnedInDrawer: Boolean = false,
 )
 
 @Serializable
@@ -59,6 +60,7 @@ data class AppearanceSettings(
     val gridColumns: Int = DEFAULT_GRID_COLUMNS,
     val iconSizeDp: Int = DEFAULT_ICON_SIZE_DP,
     val labelSizeSp: Int = DEFAULT_LABEL_SIZE_SP,
+    val accentColor: Long = DEFAULT_ACCENT_COLOR,
     val panelBgColor: Long = DEFAULT_PANEL_BG_COLOR,
     val panelAlpha: Float = DEFAULT_PANEL_ALPHA,
     val overlayBgColor: Long = DEFAULT_OVERLAY_BG_COLOR,
@@ -87,6 +89,8 @@ data class AppearanceSettings(
         const val MAX_LABEL_SIZE_SP = 16
         const val DEFAULT_LABEL_SIZE_SP = 12
 
+        const val DEFAULT_ACCENT_COLOR = 0xFF58A6FFL
+
         const val DEFAULT_PANEL_BG_COLOR = 0xFF14171FL
         const val MIN_PANEL_ALPHA = 0.15f
         const val MAX_PANEL_ALPHA = 1.0f
@@ -100,6 +104,18 @@ data class AppearanceSettings(
         const val MIN_OVERLAY_BLUR_DP = 0f
         const val MAX_OVERLAY_BLUR_DP = 30f
         const val DEFAULT_OVERLAY_BLUR_DP = 18f
+
+        val ACCENT_COLOR_PRESETS: List<Long> = listOf(
+            0xFF58A6FFL, // Sky Blue (default)
+            0xFF38BDF8L, // Cyan
+            0xFF34D399L, // Emerald
+            0xFFA78BFAL, // Violet
+            0xFFF472B6L, // Rose
+            0xFFFB923CL, // Amber
+            0xFFF87171L, // Coral Red
+            0xFFFACC15L, // Gold
+            0xFFE2E8F0L, // Silver White
+        )
 
         val PANEL_COLOR_PRESETS: List<Long> = listOf(
             0xFF14171FL, // Midnight (default)

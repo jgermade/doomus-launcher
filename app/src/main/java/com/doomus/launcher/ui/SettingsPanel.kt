@@ -125,6 +125,23 @@ fun SettingsPanel(
                                     onUpdateGeneral { it.copy(collapseToDockOnReturn = checked) }
                                 },
                             )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp)
+                                    .height(1.dp)
+                                    .background(Color(0x1CFFFFFF)),
+                            )
+
+                            SettingsToggleRow(
+                                title = stringResource(R.string.settings_show_pinned_in_drawer_title),
+                                subtitle = stringResource(R.string.settings_show_pinned_in_drawer_summary),
+                                checked = general.showPinnedInDrawer,
+                                onCheckedChange = { checked ->
+                                    onUpdateGeneral { it.copy(showPinnedInDrawer = checked) }
+                                },
+                            )
                         }
                     }
 
@@ -258,9 +275,20 @@ fun SettingsPanel(
                         }
                     }
 
-                    // 2. Background colors
+                    // 2. Colors (accent + drawer & overlay background)
                     item(key = "appearance-colors") {
                         SettingsGroupCard(title = stringResource(R.string.appearance_group_colors)) {
+                            ColorSwatchRow(
+                                label = stringResource(R.string.appearance_accent_color),
+                                presets = AppearanceSettings.ACCENT_COLOR_PRESETS,
+                                selectedColor = appearance.accentColor,
+                                onSelectColor = { color ->
+                                    onUpdateAppearance { it.copy(accentColor = color) }
+                                },
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
                             ColorSwatchRow(
                                 label = stringResource(R.string.appearance_drawer_bg),
                                 presets = AppearanceSettings.PANEL_COLOR_PRESETS,

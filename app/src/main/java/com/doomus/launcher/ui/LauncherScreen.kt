@@ -32,7 +32,6 @@ import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -110,6 +109,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -141,13 +141,17 @@ import com.doomus.launcher.model.PanelSnapDetent
 import com.doomus.launcher.model.PanelSnapPhysics
 import com.doomus.launcher.model.PinnedPanelOperations
 import com.doomus.launcher.model.Placement
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 private val DIVIDER_HEIGHT = 28.dp
+private const val DIVIDER_CHARGE_DURATION_MS = 1800L
 private val OPEN_TOP_MIN_CLEARANCE = 96.dp
 private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
 private val GROUP_EXIT_MARGIN = 4.dp
@@ -201,6 +205,7 @@ fun LauncherScreen(
     var contextMenuFingerDown by remember { mutableStateOf(false) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf(SettingsSection.General) }
+    var isResizingDivider by remember { mutableStateOf(false) }
     val panelSnapSpec = remember {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -1604,7 +1609,7 @@ fun LauncherScreen(
                 .anchoredDraggable(
                     state = panelState,
                     orientation = Orientation.Vertical,
-                    enabled = dragSession == null && appContextMenu == null,
+                    enabled = dragSession == null && appContextMenu == null && !isResizingDivider,
                     flingBehavior = flingBehavior,
                 )
                 .padding(bottom = navBarBottomDp),
@@ -1827,6 +1832,7 @@ fun LauncherScreen(
                         columns = GridCells.Fixed(panelColumns),
                         userScrollEnabled = dragSession == null &&
                             appContextMenu == null &&
+                            !isResizingDivider &&
                             openProgress > 0.25f,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2071,7 +2077,7 @@ fun LauncherScreen(
                             }
                         }
 
-                        // Section 2: Draggable horizontal divider (resizes pinnedRows 1..4)
+                        // Section 2: Hold-to-charge draggable horizontal divider (resizes pinnedRows 1..4)
                         item(
                             key = "pinned-divider",
                             span = { GridItemSpan(panelColumns) },
@@ -2082,6 +2088,7 @@ fun LauncherScreen(
                                 enabled = dragSession == null && openProgress > 0.25f,
                                 highlightUnpin = isDraggingInPanel && panelTarget == PanelDropTarget.UnpinToDrawer,
                                 onResizeRows = controller::setPinnedRows,
+                                onResizingChanged = { isResizingDivider = it },
                                 onCenterYChanged = { dividerCenterYPx = it },
                                 modifier = Modifier.alpha(dividerAlpha),
                             )
@@ -2328,6 +2335,7 @@ private fun DraggablePinnedDivider(
     enabled: Boolean,
     highlightUnpin: Boolean,
     onResizeRows: (Int) -> Unit,
+    onResizingChanged: (Boolean) -> Unit,
     onCenterYChanged: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2336,12 +2344,22 @@ private fun DraggablePinnedDivider(
     val stepPx = with(density) { rowStepHeight.toPx() }
     val currentRows by rememberUpdatedState(pinnedRows)
     val currentOnResizeRows by rememberUpdatedState(onResizeRows)
+    val currentOnResizingChanged by rememberUpdatedState(onResizingChanged)
+    var dividerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    var chargeProgress by remember { mutableFloatStateOf(0f) }
+    var touchOriginFrac by remember { mutableFloatStateOf(0.5f) }
     var isDraggingDivider by remember { mutableStateOf(false) }
 
-    val lineColor = when {
-        isDraggingDivider -> MaterialTheme.colorScheme.primary
-        highlightUnpin -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
-        else -> Color(0x33FFFFFF)
+    DisposableEffect(Unit) {
+        onDispose { currentOnResizingChanged(false) }
+    }
+
+    val accentColor = MaterialTheme.colorScheme.primary
+    val baseLineColor = if (highlightUnpin) {
+        accentColor.copy(alpha = 0.7f)
+    } else {
+        Color(0x33FFFFFF)
     }
     val description = stringResource(R.string.divider_drag_description)
 
@@ -2350,49 +2368,132 @@ private fun DraggablePinnedDivider(
             .fillMaxWidth()
             .height(DIVIDER_HEIGHT)
             .onGloballyPositioned { coords ->
+                dividerCoords = coords
                 val rect = coords.boundsInRoot()
                 onCenterYChanged((rect.top + rect.bottom) / 2f)
             }
             .semantics { contentDescription = description }
             .pointerInput(enabled, stepPx) {
                 if (!enabled) return@pointerInput
-                var accumulated = 0f
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        accumulated = 0f
-                        isDraggingDivider = true
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        accumulated += dragAmount
-                        val rowDelta = (accumulated / stepPx).toInt()
-                        if (rowDelta != 0) {
-                            val nextRows = (currentRows + rowDelta).coerceIn(
-                                LauncherLayout.MIN_PINNED_ROWS,
-                                LauncherLayout.MAX_PINNED_ROWS,
-                            )
-                            if (nextRows != currentRows) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentOnResizeRows(nextRows)
+                val touchSlop = viewConfiguration.touchSlop
+                coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        touchOriginFrac = (down.position.x / widthPx).coerceIn(0f, 1f)
+                        chargeProgress = 0f
+
+                        var unlocked = false
+                        var accumulatedY = 0f
+                        var lastRootY = dividerCoords?.takeIf { it.isAttached }
+                            ?.localToRoot(down.position)?.y ?: down.position.y
+
+                        val chargeJob: Job = launch {
+                            val startMs = SystemClock.uptimeMillis()
+                            while (true) {
+                                val elapsed = (SystemClock.uptimeMillis() - startMs)
+                                    .coerceAtLeast(0L)
+                                val frac = (elapsed.toFloat() / DIVIDER_CHARGE_DURATION_MS)
+                                    .coerceIn(0f, 1f)
+                                chargeProgress = frac
+                                if (frac >= 1f) {
+                                    unlocked = true
+                                    isDraggingDivider = true
+                                    currentOnResizingChanged(true)
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    break
+                                }
+                                delay(16L)
                             }
-                            accumulated -= rowDelta * stepPx
                         }
-                    },
-                    onDragEnd = { isDraggingDivider = false },
-                    onDragCancel = { isDraggingDivider = false },
-                )
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: break
+                                if (!change.pressed) break
+
+                                val coords = dividerCoords
+                                val rootPos = if (coords != null && coords.isAttached) {
+                                    coords.localToRoot(change.position)
+                                } else {
+                                    change.position
+                                }
+
+                                if (!unlocked) {
+                                    val moved = hypot(
+                                        change.position.x - down.position.x,
+                                        change.position.y - down.position.y,
+                                    )
+                                    if (moved > touchSlop) {
+                                        // User is scrolling the drawer; cancel divider charge cleanly.
+                                        break
+                                    }
+                                    lastRootY = rootPos.y
+                                } else {
+                                    change.consume()
+                                    val dy = rootPos.y - lastRootY
+                                    lastRootY = rootPos.y
+                                    accumulatedY += dy
+                                    val rowDelta = (accumulatedY / stepPx).toInt()
+                                    if (rowDelta != 0) {
+                                        val nextRows = (currentRows + rowDelta).coerceIn(
+                                            LauncherLayout.MIN_PINNED_ROWS,
+                                            LauncherLayout.MAX_PINNED_ROWS,
+                                        )
+                                        if (nextRows != currentRows) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentOnResizeRows(nextRows)
+                                        }
+                                        accumulatedY -= rowDelta * stepPx
+                                    }
+                                }
+                            }
+                        } finally {
+                            chargeJob.cancel()
+                            chargeProgress = 0f
+                            if (isDraggingDivider) {
+                                isDraggingDivider = false
+                                currentOnResizingChanged(false)
+                            }
+                        }
+                    }
+                }
             }
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isDraggingDivider) 2.dp else 1.dp)
-                .clip(CircleShape)
-                .background(lineColor),
-        )
+                .height(4.dp),
+        ) {
+            val midY = size.height / 2f
+            val baseStroke = 1.dp.toPx()
+            drawLine(
+                color = baseLineColor,
+                start = Offset(0f, midY),
+                end = Offset(size.width, midY),
+                strokeWidth = baseStroke,
+                cap = StrokeCap.Round,
+            )
+
+            val fill = if (isDraggingDivider) 1f else chargeProgress
+            if (fill > 0.005f) {
+                val originX = size.width * touchOriginFrac
+                val leftX = originX * (1f - fill)
+                val rightX = originX + (size.width - originX) * fill
+                val activeStroke = if (isDraggingDivider) 2.5.dp.toPx() else 2.dp.toPx()
+                drawLine(
+                    color = accentColor,
+                    start = Offset(leftX, midY),
+                    end = Offset(rightX, midY),
+                    strokeWidth = activeStroke,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
     }
 }
 

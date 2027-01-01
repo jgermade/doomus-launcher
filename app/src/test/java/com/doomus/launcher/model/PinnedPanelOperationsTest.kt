@@ -219,4 +219,44 @@ class PinnedPanelOperationsTest {
         val afterRename = PinnedPanelOperations.reconcile(1, slots3, groups3, allApps)
         assertEquals(3, afterRename.drawerItems.indexOfFirst { it is Item.Group })
     }
+
+    @Test
+    fun showPinnedInDrawer_keepsPinnedAppsVisibleInAlphabeticalDrawerWithoutDuplicatingInPinned() {
+        val alpha = info("a", "Alpha")
+        val beta = info("b", "Beta")
+        val gamma = info("c", "Gamma")
+        val allApps = listOf(alpha, beta, gamma)
+
+        // Default (showPinnedInDrawer = false): Alpha is omitted below.
+        val singleInventory = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(Item.App(alpha.key), null, null, null),
+            drawerGroups = emptyList(),
+            installedApps = allApps,
+            showPinnedInDrawer = false,
+        )
+        assertEquals(listOf(Item.App(beta.key), Item.App(gamma.key)), singleInventory.drawerItems)
+
+        // showPinnedInDrawer = true: Alpha stays pinned at slot 0 AND appears A-Z below.
+        val duplicated = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(Item.App(alpha.key), null, null, null),
+            drawerGroups = emptyList(),
+            installedApps = allApps,
+            showPinnedInDrawer = true,
+        )
+        assertEquals(listOf(Item.App(alpha.key), null, null, null), duplicated.pinnedSlots)
+        assertEquals(
+            listOf(Item.App(alpha.key), Item.App(beta.key), Item.App(gamma.key)),
+            duplicated.drawerItems,
+        )
+
+        // Pinning Alpha from drawer to slot 2 moves it cleanly instead of duplicating in pinnedSlots.
+        val (rePinnedSlots, _) = PinnedPanelOperations.pinDrawerItemToSlot(
+            panel = duplicated,
+            item = Item.App(alpha.key),
+            targetSlot = 2,
+        )
+        assertEquals(listOf(null, null, Item.App(alpha.key), null), rePinnedSlots)
+    }
 }
