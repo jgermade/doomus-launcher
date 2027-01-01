@@ -2,6 +2,7 @@ package com.doomus.launcher.ui
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -10,6 +11,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +78,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -827,14 +832,18 @@ fun LauncherScreen(
                 ),
         )
 
-        // Subtle scrim intensifies as the panel opens over the desktop & wallpaper.
+        // Dimmed overlay behind the open/half panel (and intensified while dragging toward Desktop).
         // Tapping the visible top space above the open drawer collapses it back to the dock;
         // dragging vertically continues driving the panel smoothly.
-        if (openProgress > 0.01f) {
+        val overlayAlpha = maxOf(
+            0.58f * openProgress,
+            if (showDesktopDropZone) 0.64f else 0f,
+        )
+        if (overlayAlpha > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f * openProgress))
+                    .background(Color.Black.copy(alpha = overlayAlpha))
                     .anchoredDraggable(
                         state = panelState,
                         orientation = Orientation.Vertical,
@@ -1211,108 +1220,149 @@ private fun PanelBottomMenu(
         }
     }
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (isSearchActive) {
-            SearchBar(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                onClose = onCloseSearch,
-                focusRequester = focusRequester,
-            )
-        }
+    val containerBorderColor = if (isSearchActive) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        Color(0x1FFFFFFF)
+    }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0x26FFFFFF))
-                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(18.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            PanelTabChip(
-                label = stringResource(R.string.tab_apps),
-                selected = !isSearchActive && activeTab == PanelTab.Apps,
-                onClick = { onSelectTab(PanelTab.Apps) },
-                modifier = Modifier.weight(1f),
-            )
-            PanelTabChip(
-                label = stringResource(R.string.tab_widgets),
-                selected = !isSearchActive && activeTab == PanelTab.Widgets,
-                onClick = { onSelectTab(PanelTab.Widgets) },
-                modifier = Modifier.weight(1f),
-            )
-            PanelTabChip(
-                label = stringResource(R.string.tab_search),
-                selected = isSearchActive,
-                onClick = {
-                    if (isSearchActive) onCloseSearch() else onOpenSearch()
-                },
-                modifier = Modifier.weight(1f),
-            )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x28FFFFFF))
+            .border(1.dp, containerBorderColor, RoundedCornerShape(18.dp))
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = isSearchActive,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "bottomMenuMode",
+        ) { searching ->
+            if (searching) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SearchMagnifierIcon(
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.width(18.dp).height(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_placeholder),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val closeDescription = if (searchQuery.isNotEmpty()) {
+                        stringResource(R.string.clear_search)
+                    } else {
+                        stringResource(R.string.close_search)
+                    }
+                    Text(
+                        text = "✕",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                if (searchQuery.isNotEmpty()) onSearchQueryChange("")
+                                else onCloseSearch()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .semantics { contentDescription = closeDescription },
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PanelTabChip(
+                        label = stringResource(R.string.tab_apps),
+                        selected = activeTab == PanelTab.Apps,
+                        onClick = { onSelectTab(PanelTab.Apps) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PanelTabChip(
+                        label = stringResource(R.string.tab_widgets),
+                        selected = activeTab == PanelTab.Widgets,
+                        onClick = { onSelectTab(PanelTab.Widgets) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    val searchDescription = stringResource(R.string.tab_search)
+                    Box(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenSearch)
+                            .semantics { contentDescription = searchDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SearchMagnifierIcon(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(18.dp).height(18.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onClose: () -> Unit,
-    focusRequester: FocusRequester,
+private fun SearchMagnifierIcon(
+    color: Color,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0x33FFFFFF))
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(modifier = Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.search_placeholder),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester),
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-        val closeDescription = if (query.isNotEmpty()) {
-            stringResource(R.string.clear_search)
-        } else {
-            stringResource(R.string.close_search)
-        }
-        Text(
-            text = "✕",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable {
-                    if (query.isNotEmpty()) onQueryChange("") else onClose()
-                }
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-                .semantics { contentDescription = closeDescription },
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = size.minDimension * 0.13f, cap = StrokeCap.Round)
+        val radius = size.minDimension * 0.34f
+        val center = Offset(size.width * 0.42f, size.height * 0.42f)
+        drawCircle(
+            color = color,
+            radius = radius,
+            center = center,
+            style = stroke,
+        )
+        val handleStart = Offset(
+            x = center.x + radius * 0.72f,
+            y = center.y + radius * 0.72f,
+        )
+        val handleEnd = Offset(
+            x = size.width * 0.88f,
+            y = size.height * 0.88f,
+        )
+        drawLine(
+            color = color,
+            start = handleStart,
+            end = handleEnd,
+            strokeWidth = stroke.width,
+            cap = StrokeCap.Round,
         )
     }
 }
