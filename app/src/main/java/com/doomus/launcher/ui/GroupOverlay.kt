@@ -22,8 +22,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,11 +88,15 @@ fun GroupOverlay(
     val currentOnDragMove by rememberUpdatedState(onDragMove)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
-    var editableName by remember(group.id) { mutableStateOf(group.name) }
+    val currentOnRenameGroup by rememberUpdatedState(onRenameGroup)
+    val nameFieldState = rememberTextFieldState(initialText = group.name)
 
-    LaunchedEffect(group.name) {
-        if (editableName != group.name) {
-            editableName = group.name
+    LaunchedEffect(group.id, editable) {
+        if (!editable) return@LaunchedEffect
+        snapshotFlow { nameFieldState.text.toString() }.collect { text ->
+            if (text.isNotBlank()) {
+                currentOnRenameGroup(text)
+            }
         }
     }
 
@@ -105,7 +111,9 @@ fun GroupOverlay(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {
-                            onRenameGroup(editableName)
+                            if (editable) {
+                                currentOnRenameGroup(nameFieldState.text.toString())
+                            }
                             onDismiss()
                         },
                     )
@@ -140,25 +148,19 @@ fun GroupOverlay(
             ) {
                 if (editable) {
                     BasicTextField(
-                        value = editableName,
-                        onValueChange = { updated ->
-                            editableName = updated
-                            onRenameGroup(updated)
-                        },
-                        singleLine = true,
+                        state = nameFieldState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle = MaterialTheme.typography.titleMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                onRenameGroup(editableName)
-                                focusManager.clearFocus()
-                            },
-                        ),
-                        decorationBox = { innerTextField ->
+                        onKeyboardAction = {
+                            currentOnRenameGroup(nameFieldState.text.toString())
+                            focusManager.clearFocus()
+                        },
+                        decorator = { innerTextField ->
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -167,7 +169,7 @@ fun GroupOverlay(
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (editableName.isEmpty()) {
+                                if (nameFieldState.text.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.group_name_placeholder),
                                         style = MaterialTheme.typography.titleMedium,

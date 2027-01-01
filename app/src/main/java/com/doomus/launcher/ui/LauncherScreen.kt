@@ -59,6 +59,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -76,6 +79,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -1211,7 +1215,6 @@ fun LauncherScreen(
                 PanelBottomMenu(
                     activeTab = uiState.activeTab,
                     isSearchActive = uiState.isSearchActive,
-                    searchQuery = uiState.searchQuery,
                     onSelectTab = controller::selectTab,
                     onOpenSearch = controller::openSearch,
                     onSearchQueryChange = controller::setSearchQuery,
@@ -1296,7 +1299,6 @@ fun LauncherScreen(
 private fun PanelBottomMenu(
     activeTab: PanelTab,
     isSearchActive: Boolean,
-    searchQuery: String,
     onSelectTab: (PanelTab) -> Unit,
     onOpenSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -1304,6 +1306,20 @@ private fun PanelBottomMenu(
     modifier: Modifier = Modifier,
 ) {
     val focusRequester = remember { FocusRequester() }
+    val searchFieldState = rememberTextFieldState()
+    val currentOnSearchQueryChange by rememberUpdatedState(onSearchQueryChange)
+
+    LaunchedEffect(searchFieldState, isSearchActive) {
+        if (!isSearchActive) {
+            if (searchFieldState.text.isNotEmpty()) {
+                searchFieldState.clearText()
+            }
+            return@LaunchedEffect
+        }
+        snapshotFlow { searchFieldState.text.toString() }.collect { text ->
+            currentOnSearchQueryChange(text)
+        }
+    }
 
     LaunchedEffect(isSearchActive) {
         if (isSearchActive) {
@@ -1344,30 +1360,33 @@ private fun PanelBottomMenu(
                         modifier = Modifier.width(18.dp).height(18.dp),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.search_placeholder),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester),
-                        )
-                    }
+                    BasicTextField(
+                        state = searchFieldState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        decorator = { innerTextField ->
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                if (searchFieldState.text.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.search_placeholder),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focusRequester),
+                    )
 
                     Spacer(modifier = Modifier.width(8.dp))
-                    val closeDescription = if (searchQuery.isNotEmpty()) {
+                    val hasText = searchFieldState.text.isNotEmpty()
+                    val closeDescription = if (hasText) {
                         stringResource(R.string.clear_search)
                     } else {
                         stringResource(R.string.close_search)
@@ -1379,8 +1398,11 @@ private fun PanelBottomMenu(
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
-                                if (searchQuery.isNotEmpty()) onSearchQueryChange("")
-                                else onCloseSearch()
+                                if (hasText) {
+                                    searchFieldState.clearText()
+                                } else {
+                                    onCloseSearch()
+                                }
                             }
                             .padding(horizontal = 6.dp, vertical = 4.dp)
                             .semantics { contentDescription = closeDescription },
