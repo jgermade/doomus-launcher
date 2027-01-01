@@ -8,8 +8,11 @@ import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.DesktopOperations
 import com.doomus.launcher.model.Item
+import com.doomus.launcher.model.LauncherLayout
 import com.doomus.launcher.model.PanelOperations
+import com.doomus.launcher.model.PinnedPanelOperations
 import com.doomus.launcher.model.Placement
+import com.doomus.launcher.model.ReconciledPanel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,7 +39,9 @@ sealed interface OpenGroupRef {
 
 data class LauncherUiState(
     val appsByKey: Map<ComponentKey, AppInfo> = emptyMap(),
-    val panelItems: List<Item> = emptyList(),
+    val pinnedRows: Int = LauncherLayout.DEFAULT_PINNED_ROWS,
+    val pinnedSlots: List<Item?> = List(PinnedPanelOperations.DEFAULT_COLUMNS) { null },
+    val drawerItems: List<Item> = emptyList(),
     val desktopItems: List<DesktopItem> = emptyList(),
     val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
     val searchQuery: String = "",
@@ -45,13 +50,22 @@ data class LauncherUiState(
     val activeTab: PanelTab = PanelTab.Apps,
     val openGroupRef: OpenGroupRef? = null,
 ) {
+    val reconciledPanel: ReconciledPanel
+        get() = ReconciledPanel(
+            pinnedRows = pinnedRows,
+            pinnedSlots = pinnedSlots,
+            drawerItems = drawerItems,
+        )
+
+    val hasHalfDetent: Boolean
+        get() = pinnedRows > LauncherLayout.MIN_PINNED_ROWS
+
     val openGroupId: String?
         get() = (openGroupRef as? OpenGroupRef.PanelGroup)?.groupId
 
     val openGroup: Item.Group?
         get() = when (val ref = openGroupRef) {
-            is OpenGroupRef.PanelGroup ->
-                panelItems.firstOrNull { it is Item.Group && it.id == ref.groupId } as? Item.Group
+            is OpenGroupRef.PanelGroup -> PinnedPanelOperations.findGroup(reconciledPanel, ref.groupId)
             is OpenGroupRef.DesktopGroup ->
                 (desktopItems.getOrNull(ref.desktopIndex) as? DesktopItem.Shortcut)?.item as? Item.Group
             null -> null
@@ -92,8 +106,10 @@ class LauncherController(
         panelControls,
     ) { installedApps, layout, controls ->
         val appsByKey = installedApps.associateBy { it.key }
-        val reconciledPanel = PanelOperations.reconcilePanelItems(
-            persistedItems = layout.panelItems,
+        val reconciled = PinnedPanelOperations.reconcile(
+            pinnedRows = layout.pinnedRows,
+            pinnedSlots = layout.pinnedSlots,
+            drawerGroups = layout.drawerGroups,
             installedApps = installedApps,
         )
         val reconciledDesktop = DesktopOperations.reconcileDesktopItems(
@@ -102,7 +118,7 @@ class LauncherController(
         )
         val validGroupRef = when (val groupRef = controls.openGroupRef) {
             is OpenGroupRef.PanelGroup -> groupRef.takeIf { ref ->
-                reconciledPanel.any { it is Item.Group && it.id == ref.groupId }
+                PinnedPanelOperations.findGroup(reconciled, ref.groupId) != null
             }
 
             is OpenGroupRef.DesktopGroup -> groupRef.takeIf { ref ->
@@ -118,7 +134,9 @@ class LauncherController(
         }
         LauncherUiState(
             appsByKey = appsByKey,
-            panelItems = reconciledPanel,
+            pinnedRows = reconciled.pinnedRows,
+            pinnedSlots = reconciled.pinnedSlots,
+            drawerItems = reconciled.drawerItems,
             desktopItems = reconciledDesktop,
             desktopGrid = desktopGrid,
             searchQuery = controls.searchQuery,
@@ -182,72 +200,139 @@ class LauncherController(
         openGroupRef.value = null
     }
 
-    fun movePanelItem(fromIndex: Int, toIndex: Int) {
-        mutatePanel { items -> PanelOperations.moveItem(items, fromIndex, toIndex) }
+    fun setPinnedRows(newRows: Int) {
+        val current = uiState.value.reconciledPanel
+        val (clampedRows, updated) = PinnedPanelOperations.resizePinnedRows(current, newRows)
+        if (clampedRows == current.pinnedRows &&
+            updated.first == current.pinnedSlots &&
+            updated.second == current.drawerGroups
+        ) {
+            return
+        }
+        persistPinned(clampedRows, updated.first, updated.second)
     }
 
-    fun createGroup(draggedIndex: Int, targetIndex: Int) {
-        mutatePanel { items -> PanelOperations.createGroup(items, draggedIndex, targetIndex) }
+    fun moveOrSwapPinned(fromSlot: Int, toSlot: Int) {
+        mutatePinned { panel -> PinnedPanelOperations.moveOrSwapPinned(panel, fromSlot, toSlot) }
     }
 
-    fun addAppToGroup(draggedIndex: Int, groupIndex: Int) {
-        mutatePanel { items -> PanelOperations.addAppToGroup(items, draggedIndex, groupIndex) }
+    fun pinDrawerItemToSlot(item: Item, targetSlot: Int) {
+        mutatePinned { panel -> PinnedPanelOperations.pinDrawerItemToSlot(panel, item, targetSlot) }
     }
 
-    fun insertAppIntoGroup(groupId: String, appKey: ComponentKey, insertIndex: Int? = null) {
-        mutatePanel { items ->
-            PanelOperations.insertAppIntoGroup(items, groupId, appKey, insertIndex)
+    fun unpinSlot(slotIndex: Int) {
+        mutatePinned { panel -> PinnedPanelOperations.unpinSlot(panel, slotIndex) }
+    }
+
+    fun groupIntoPinnedSlot(draggedApp: Item.App, fromPinnedSlot: Int?, targetSlot: Int) {
+        mutatePinned { panel ->
+            PinnedPanelOperations.groupIntoPinnedSlot(
+                panel = panel,
+                draggedApp = draggedApp,
+                fromPinnedSlot = fromPinnedSlot,
+                targetSlot = targetSlot,
+            )
+        }
+    }
+
+    fun groupIntoDrawerItem(draggedApp: Item.App, fromPinnedSlot: Int?, targetItem: Item) {
+        mutatePinned { panel ->
+            PinnedPanelOperations.groupIntoDrawerItem(
+                panel = panel,
+                draggedApp = draggedApp,
+                fromPinnedSlot = fromPinnedSlot,
+                targetItem = targetItem,
+            )
+        }
+    }
+
+    fun insertAppIntoGroup(
+        groupId: String,
+        appKey: ComponentKey,
+        fromPinnedSlot: Int? = null,
+        insertIndex: Int? = null,
+    ) {
+        mutatePinned { panel ->
+            PinnedPanelOperations.insertAppIntoGroup(
+                panel = panel,
+                groupId = groupId,
+                appKey = appKey,
+                fromPinnedSlot = fromPinnedSlot,
+                insertIndex = insertIndex,
+            )
         }
     }
 
     fun reorderInGroup(groupId: String, fromIndex: Int, toIndex: Int) {
-        mutatePanel { items ->
-            PanelOperations.reorderInGroup(items, groupId, fromIndex, toIndex)
+        mutatePinned { panel ->
+            PinnedPanelOperations.reorderInGroup(panel, groupId, fromIndex, toIndex)
         }
     }
 
     fun removeAppFromGroup(
         groupId: String,
         appKey: ComponentKey,
-        insertAtPanelIndex: Int? = null,
+        targetPinnedSlot: Int? = null,
     ) {
-        mutatePanel { items ->
-            PanelOperations.removeAppFromGroup(items, groupId, appKey, insertAtPanelIndex)
+        mutatePinned { panel ->
+            PinnedPanelOperations.removeAppFromGroup(panel, groupId, appKey, targetPinnedSlot)
         }
     }
 
-    fun moveAppFromGroupToNewGroup(
+    fun moveAppFromGroupToPinnedGroup(
         sourceGroupId: String,
         appKey: ComponentKey,
-        targetAppKey: ComponentKey,
+        targetPinnedSlot: Int,
     ) {
-        mutatePanel { items ->
-            val afterRemoval = PanelOperations.removeAppFromGroup(items, sourceGroupId, appKey)
-            val draggedIdx = afterRemoval.indexOfFirst { it is Item.App && it.key == appKey }
-            val targetIdx = afterRemoval.indexOfFirst { it is Item.App && it.key == targetAppKey }
-            if (draggedIdx != -1 && targetIdx != -1) {
-                PanelOperations.createGroup(afterRemoval, draggedIdx, targetIdx)
-            } else {
-                afterRemoval
-            }
+        mutatePinned { panel ->
+            val (afterSlots, afterDrawerGroups) = PinnedPanelOperations.removeAppFromGroup(
+                panel = panel,
+                groupId = sourceGroupId,
+                appKey = appKey,
+                targetPinnedSlot = null,
+            )
+            val intermediate = ReconciledPanel(
+                pinnedRows = panel.pinnedRows,
+                pinnedSlots = afterSlots,
+                drawerItems = afterDrawerGroups,
+            )
+            PinnedPanelOperations.groupIntoPinnedSlot(
+                panel = intermediate,
+                draggedApp = Item.App(appKey),
+                fromPinnedSlot = null,
+                targetSlot = targetPinnedSlot,
+            )
         }
     }
 
-    fun moveAppBetweenGroups(
+    fun moveAppFromGroupToDrawerGroup(
         sourceGroupId: String,
         appKey: ComponentKey,
-        targetGroupId: String,
-        insertIndex: Int? = null,
+        targetItem: Item,
     ) {
-        if (sourceGroupId == targetGroupId) return
-        mutatePanel { items ->
-            val afterRemoval = PanelOperations.removeAppFromGroup(items, sourceGroupId, appKey)
-            PanelOperations.insertAppIntoGroup(afterRemoval, targetGroupId, appKey, insertIndex)
+        mutatePinned { panel ->
+            val (afterSlots, afterDrawerGroups) = PinnedPanelOperations.removeAppFromGroup(
+                panel = panel,
+                groupId = sourceGroupId,
+                appKey = appKey,
+                targetPinnedSlot = null,
+            )
+            val intermediate = ReconciledPanel(
+                pinnedRows = panel.pinnedRows,
+                pinnedSlots = afterSlots,
+                drawerItems = afterDrawerGroups,
+            )
+            PinnedPanelOperations.groupIntoDrawerItem(
+                panel = intermediate,
+                draggedApp = Item.App(appKey),
+                fromPinnedSlot = null,
+                targetItem = targetItem,
+            )
         }
     }
 
     fun renameGroup(groupId: String, newName: String) {
-        mutatePanel { items -> PanelOperations.renameGroup(items, groupId, newName) }
+        mutatePinned { panel -> PinnedPanelOperations.renameGroup(panel, groupId, newName) }
     }
 
     fun addDesktopShortcut(item: Item, desiredPlacement: Placement) {
@@ -268,12 +353,26 @@ class LauncherController(
         }
     }
 
-    private fun mutatePanel(transform: (List<Item>) -> List<Item>) {
-        val currentReconciled = uiState.value.panelItems
-        val updated = transform(currentReconciled)
-        if (updated == currentReconciled) return
+    private fun mutatePinned(
+        transform: (ReconciledPanel) -> Pair<List<Item?>, List<Item.Group>>,
+    ) {
+        val current = uiState.value.reconciledPanel
+        val (nextSlots, nextDrawerGroups) = transform(current)
+        if (nextSlots == current.pinnedSlots && nextDrawerGroups == current.drawerGroups) return
+        persistPinned(current.pinnedRows, nextSlots, nextDrawerGroups)
+    }
+
+    private fun persistPinned(
+        pinnedRows: Int,
+        pinnedSlots: List<Item?>,
+        drawerGroups: List<Item.Group>,
+    ) {
         scope.launch {
-            layoutRepository.setPanelItems(updated)
+            layoutRepository.setPinnedLayout(
+                pinnedRows = pinnedRows,
+                pinnedSlots = pinnedSlots,
+                drawerGroups = drawerGroups,
+            )
         }
     }
 

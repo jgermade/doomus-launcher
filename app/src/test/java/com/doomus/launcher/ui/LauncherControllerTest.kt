@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,7 +54,7 @@ class LauncherControllerTest {
         AppInfo(ComponentKey("com.example.$name", "Main", 0L), label)
 
     @Test
-    fun panelMutations_createRenameDissolveGroupsAndPersistToDataStore() = runTest {
+    fun pinnedZoneAndDivider_pinGroupRenameDissolveAndPersistToDataStore() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val alpha = app("a", "Alpha")
         val beta = app("b", "Beta")
@@ -80,42 +81,65 @@ class LauncherControllerTest {
         )
         runCurrent()
 
-        // Wait until reconciled apps arrive in uiState.
-        val initial = controller.uiState.first { it.panelItems.size == 3 }
+        // Initially: 1 empty dock row (4 nulls, no Half detent) and all 3 apps sorted A-Z in drawer.
+        val initial = controller.uiState.first { it.drawerItems.size == 3 }
+        assertEquals(1, initial.pinnedRows)
+        assertFalse(initial.hasHalfDetent)
+        assertEquals(listOf(null, null, null, null), initial.pinnedSlots)
         assertEquals(
             listOf(Item.App(alpha.key), Item.App(beta.key), Item.App(gamma.key)),
-            initial.panelItems,
+            initial.drawerItems,
         )
 
-        // Create a group by dropping Gamma onto Alpha.
-        controller.createGroup(draggedIndex = 2, targetIndex = 0)
+        // Drag divider to 2 pinned rows -> enables Half detent and provides 8 empty slots.
+        controller.setPinnedRows(2)
         runCurrent()
-        val afterGroup = controller.uiState.first { it.panelItems.firstOrNull() is Item.Group }
-        val group = afterGroup.panelItems.first() as Item.Group
+        val resized = controller.uiState.first { it.pinnedRows == 2 }
+        assertTrue(resized.hasHalfDetent)
+        assertEquals(8, resized.pinnedSlots.size)
+
+        // Pin Alpha into slot 2 -> removed from alphabetical drawer below.
+        controller.pinDrawerItemToSlot(Item.App(alpha.key), targetSlot = 2)
+        runCurrent()
+        val afterPin = controller.uiState.first { it.pinnedSlots[2] == Item.App(alpha.key) }
+        assertEquals(listOf(Item.App(beta.key), Item.App(gamma.key)), afterPin.drawerItems)
+
+        // Merge Gamma from drawer onto pinned Alpha at slot 2 -> creates pinned group.
+        controller.groupIntoPinnedSlot(
+            draggedApp = Item.App(gamma.key),
+            fromPinnedSlot = null,
+            targetSlot = 2,
+        )
+        runCurrent()
+        val afterGroup = controller.uiState.first { it.pinnedSlots[2] is Item.Group }
+        val group = afterGroup.pinnedSlots[2] as Item.Group
         assertEquals(listOf(alpha.key, gamma.key), group.apps)
+        assertEquals(listOf(Item.App(beta.key)), afterGroup.drawerItems)
 
         // Open and rename the group.
         controller.openGroup(group.id)
         controller.renameGroup(group.id, "Favorites")
         runCurrent()
         val afterRename = controller.uiState.first {
-            (it.panelItems.firstOrNull() as? Item.Group)?.name == "Favorites"
+            (it.pinnedSlots[2] as? Item.Group)?.name == "Favorites"
         }
         assertEquals(group.id, afterRename.openGroupId)
 
-        // Removing one of two apps dissolves the group and automatically clears openGroupId.
-        controller.removeAppFromGroup(group.id, gamma.key, insertAtPanelIndex = 1)
+        // Removing Gamma back to drawer dissolves the group -> Alpha stays in slot 2, openGroupId clears.
+        controller.removeAppFromGroup(group.id, gamma.key, targetPinnedSlot = null)
         runCurrent()
-        val afterDissolve = controller.uiState.first { it.panelItems.size == 3 }
+        val afterDissolve = controller.uiState.first { it.pinnedSlots[2] == Item.App(alpha.key) }
         assertNull(afterDissolve.openGroupId)
-        assertTrue(afterDissolve.panelItems.none { it is Item.Group })
+        assertEquals(listOf(Item.App(beta.key), Item.App(gamma.key)), afterDissolve.drawerItems)
 
-        // Verify persisted order in DataStore matches.
-        assertEquals(afterDissolve.panelItems, layoutRepo.layout.first().panelItems)
+        // Verify DataStore persisted both pinnedRows and pinnedSlots.
+        val persisted = layoutRepo.layout.first()
+        assertEquals(2, persisted.pinnedRows)
+        assertEquals(afterDissolve.pinnedSlots, persisted.pinnedSlots)
     }
 
     @Test
-    fun searchQuery_filtersInstalledAppsWithoutMutatingPanelOrder() = runTest {
+    fun searchQuery_filtersInstalledAppsWithoutMutatingPinnedOrDrawerLayout() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val notes = app("notes", "Notes")
         val camera = app("camera", "Camera")
@@ -139,7 +163,7 @@ class LauncherControllerTest {
             scope = backgroundScope,
         )
         runCurrent()
-        controller.uiState.first { it.panelItems.size == 2 }
+        controller.uiState.first { it.drawerItems.size == 2 }
 
         controller.openSearch()
         runCurrent()
@@ -150,7 +174,7 @@ class LauncherControllerTest {
         runCurrent()
         val state = controller.uiState.first { it.searchQuery == "cam" }
         assertEquals(listOf(camera), state.searchResults)
-        assertEquals(2, state.panelItems.size)
+        assertEquals(2, state.drawerItems.size)
 
         controller.closeSearch()
         runCurrent()
@@ -160,7 +184,7 @@ class LauncherControllerTest {
     }
 
     @Test
-    fun desktopOperations_addMoveAndRemoveWithoutAffectingPanelItems() = runTest {
+    fun desktopOperations_addMoveAndRemoveWithoutAffectingPanelInventory() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val alpha = app("a", "Alpha")
         val beta = app("b", "Beta")
@@ -184,9 +208,8 @@ class LauncherControllerTest {
             scope = backgroundScope,
         )
         runCurrent()
-        controller.uiState.first { it.panelItems.size == 2 }
+        controller.uiState.first { it.drawerItems.size == 2 }
 
-        // Place shortcut on page 0.
         controller.addDesktopShortcut(
             item = Item.App(alpha.key),
             desiredPlacement = Placement(page = 0, x = 1, y = 2, width = 1, height = 1),
@@ -198,7 +221,6 @@ class LauncherControllerTest {
             afterAdd.desktopItems.first(),
         )
 
-        // Move shortcut to page 1.
         controller.moveDesktopItem(
             index = 0,
             desiredPlacement = Placement(page = 1, x = 2, y = 3, width = 1, height = 1),
@@ -209,11 +231,10 @@ class LauncherControllerTest {
         }
         assertEquals(Placement(1, 2, 3, 1, 1), afterMove.desktopItems.first().placement)
 
-        // Remove from desktop: panel must still retain all apps.
         controller.removeDesktopItem(0)
         runCurrent()
         val afterRemove = controller.uiState.first { it.desktopItems.isEmpty() }
-        assertEquals(2, afterRemove.panelItems.size)
+        assertEquals(2, afterRemove.drawerItems.size)
         assertTrue(layoutRepo.layout.first().desktopItems.isEmpty())
     }
 }

@@ -174,4 +174,49 @@ class PanelSnapPhysicsTest {
             ),
         )
     }
+
+    @Test
+    fun twoDetentMode_whenPinnedRowsIsOneNeverSelectsHalf() {
+        // Stationary below midpoint -> Closed; above midpoint -> Open
+        assertEquals(
+            PanelSnapDetent.Closed,
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 650f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+                hasHalfDetent = false,
+            ),
+        )
+        assertEquals(
+            PanelSnapDetent.Open,
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 450f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+                hasHalfDetent = false,
+            ),
+        )
+        // Upward swipe in motion -> directly Open
+        assertEquals(
+            PanelSnapDetent.Open,
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 820f,
+                velocityPxPerSec = -1600f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+                hasHalfDetent = false,
+            ),
+        )
+    }
 }

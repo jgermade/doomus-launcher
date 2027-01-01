@@ -22,6 +22,18 @@ class LauncherModelsTest {
         )
 
         val original = LauncherLayout(
+            pinnedRows = 2,
+            pinnedSlots = listOf(
+                Item.App(dialer),
+                null,
+                group,
+                null,
+                null,
+                null,
+                null,
+                null,
+            ),
+            drawerGroups = listOf(group),
             panelItems = listOf(
                 Item.App(dialer),
                 group,

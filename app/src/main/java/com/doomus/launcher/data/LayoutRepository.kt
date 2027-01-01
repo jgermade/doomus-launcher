@@ -59,6 +59,20 @@ class LayoutRepository(
         }
     }
 
+    suspend fun setPinnedLayout(
+        pinnedRows: Int,
+        pinnedSlots: List<Item?>,
+        drawerGroups: List<Item.Group>,
+    ) {
+        dataStore.updateData { current ->
+            current.copy(
+                pinnedRows = pinnedRows,
+                pinnedSlots = pinnedSlots,
+                drawerGroups = drawerGroups,
+            )
+        }
+    }
+
     suspend fun setDesktopItems(items: List<DesktopItem>) {
         dataStore.updateData { current ->
             current.copy(desktopItems = items)

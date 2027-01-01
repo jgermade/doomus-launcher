@@ -1,13 +1,13 @@
 package com.doomus.launcher.ui
 
 import androidx.compose.ui.geometry.Offset
-import com.doomus.launcher.model.DragHoverTarget
-import com.doomus.launcher.model.HoverDwellState
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.Placement
 
 sealed interface DragOrigin {
-    data class Panel(val index: Int) : DragOrigin
+    data class Pinned(val slotIndex: Int) : DragOrigin
+
+    data class Drawer(val itemKey: String) : DragOrigin
 
     data class Group(
         val groupId: String,
@@ -19,11 +19,12 @@ sealed interface DragOrigin {
     ) : DragOrigin
 
     /**
-     * Started in the panel (or detached from a panel group) and transitioned via the
-     * "Desktop" drop zone while keeping the pointer down.
+     * Started in the panel (pinned, drawer, or detached from a group) and transitioned via the
+     * top "Move to Desktop" zone while keeping the pointer down.
      */
     data class PanelToDesktop(
-        val sourcePanelIndex: Int? = null,
+        val sourcePinnedSlot: Int? = null,
+        val sourceDrawerKey: String? = null,
     ) : DragOrigin
 
     /**
@@ -36,6 +37,39 @@ sealed interface DragOrigin {
     ) : DragOrigin
 }
 
+sealed interface PanelDropTarget {
+    data object None : PanelDropTarget
+
+    data class PinnedSlot(val slotIndex: Int) : PanelDropTarget
+
+    data class PinnedGroupCandidate(
+        val slotIndex: Int,
+        val isExistingGroup: Boolean,
+        val armed: Boolean,
+    ) : PanelDropTarget
+
+    data class DrawerGroupCandidate(
+        val drawerIndex: Int,
+        val isExistingGroup: Boolean,
+        val armed: Boolean,
+    ) : PanelDropTarget
+
+    /**
+     * Dragging a pinned item below the divider unpins it back to the alphabetical drawer.
+     */
+    data object UnpinToDrawer : PanelDropTarget
+}
+
+data class PanelDwellKey(
+    val isPinned: Boolean,
+    val index: Int,
+)
+
+data class PanelDwellState(
+    val candidate: PanelDwellKey? = null,
+    val enteredAtMs: Long = 0L,
+)
+
 enum class DragEdge {
     Left,
     Right,
@@ -45,11 +79,10 @@ data class DragSession(
     val item: Item,
     val origin: DragOrigin,
     val pointerRoot: Offset,
-    val hoverTarget: DragHoverTarget = DragHoverTarget.None,
-    val dwellState: HoverDwellState = HoverDwellState(),
+    val panelTarget: PanelDropTarget = PanelDropTarget.None,
+    val dwellState: PanelDwellState = PanelDwellState(),
     val groupDropIndex: Int? = null,
     val hideOriginGroupVisual: Boolean = false,
-    val hoveringDesktopZone: Boolean = false,
     val hoveringRemoveZone: Boolean = false,
     val desktopPreviewPlacement: Placement? = null,
     val desktopPageFull: Boolean = false,

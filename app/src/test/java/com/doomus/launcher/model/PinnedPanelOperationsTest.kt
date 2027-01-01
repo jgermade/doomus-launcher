@@ -1,0 +1,146 @@
+package com.doomus.launcher.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PinnedPanelOperationsTest {
+
+    private fun key(name: String) = ComponentKey("com.example.$name", "Main", 0L)
+    private fun info(name: String, label: String) = AppInfo(key(name), label)
+
+    @Test
+    fun reconcile_preservesEmptySlotsSingleInventoryAndSortsDrawerAlphabetically() {
+        val alpha = info("a", "Alpha")
+        val beta = info("b", "Beta")
+        val gamma = info("c", "Gamma")
+        val delta = info("d", "Delta")
+        val gone = key("gone")
+
+        val reconciled = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(null, Item.App(gamma.key), Item.App(gone), null),
+            drawerGroups = emptyList(),
+            installedApps = listOf(gamma, delta, alpha, beta),
+        )
+
+        // Dock keeps empty gaps at slots 0, 2 (pruned gone), 3, with Gamma pinned at slot 1.
+        assertEquals(
+            listOf(null, Item.App(gamma.key), null, null),
+            reconciled.pinnedSlots,
+        )
+        // Alphabetical drawer omits Gamma (single inventory) and sorts remaining apps A-Z.
+        assertEquals(
+            listOf(Item.App(alpha.key), Item.App(beta.key), Item.App(delta.key)),
+            reconciled.drawerItems,
+        )
+    }
+
+    @Test
+    fun resizePinnedRows_expandsWithNullsAndPreservesTrimmedGroupsInDrawer() {
+        val a = info("a", "Alpha")
+        val b = info("b", "Beta")
+        val c = info("c", "Gamma")
+        val group = Item.Group("g-work", "Work", listOf(b.key, c.key))
+
+        val initial = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(Item.App(a.key), null, null, null),
+            drawerGroups = emptyList(),
+            installedApps = listOf(a, b, c),
+        )
+
+        // Expand from 1 -> 2 rows: adds 4 empty slots.
+        val (rows2, expanded) = PinnedPanelOperations.resizePinnedRows(initial, 2)
+        assertEquals(2, rows2)
+        assertEquals(8, expanded.first.size)
+        assertEquals(Item.App(a.key), expanded.first[0])
+        assertTrue(expanded.first.drop(1).all { it == null })
+
+        // Put a group on row 2 (slot 5), then shrink back from 2 -> 1 row.
+        val slotsWithGroup = expanded.first.toMutableList().apply { this[5] = group }
+        val twoRowPanel = PinnedPanelOperations.reconcile(
+            pinnedRows = 2,
+            pinnedSlots = slotsWithGroup,
+            drawerGroups = emptyList(),
+            installedApps = listOf(a, b, c),
+        )
+        val (rows1, shrunk) = PinnedPanelOperations.resizePinnedRows(twoRowPanel, 1)
+        assertEquals(1, rows1)
+        assertEquals(4, shrunk.first.size)
+        assertEquals(listOf(group), shrunk.second)
+    }
+
+    @Test
+    fun pinUnpinAndMoveSwap_preservesEmptyGapsAndDisplacesCleanly() {
+        val a = info("a", "Alpha")
+        val b = info("b", "Beta")
+        val c = info("c", "Gamma")
+        val panel = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(null, null, null, null),
+            drawerGroups = emptyList(),
+            installedApps = listOf(a, b, c),
+        )
+
+        // Pin Gamma to slot 2 (slots 0, 1, 3 stay empty).
+        val (slots1, groups1) = PinnedPanelOperations.pinDrawerItemToSlot(panel, Item.App(c.key), 2)
+        assertEquals(listOf(null, null, Item.App(c.key), null), slots1)
+
+        // Move pinned Gamma from slot 2 to empty slot 0 (vacates slot 2).
+        val panel1 = PinnedPanelOperations.reconcile(1, slots1, groups1, listOf(a, b, c))
+        val (slots2, groups2) = PinnedPanelOperations.moveOrSwapPinned(panel1, fromSlot = 2, toSlot = 0)
+        assertEquals(listOf(Item.App(c.key), null, null, null), slots2)
+
+        // Pin Alpha onto occupied slot 0 -> Gamma shifts to nearest empty slot 1.
+        val panel2 = PinnedPanelOperations.reconcile(1, slots2, groups2, listOf(a, b, c))
+        val (slots3, groups3) = PinnedPanelOperations.pinDrawerItemToSlot(panel2, Item.App(a.key), 0)
+        assertEquals(listOf(Item.App(a.key), Item.App(c.key), null, null), slots3)
+
+        // Unpin slot 0 -> leaves slot 0 empty and Alpha returns to alphabetical drawer.
+        val panel3 = PinnedPanelOperations.reconcile(1, slots3, groups3, listOf(a, b, c))
+        val (slots4, groups4) = PinnedPanelOperations.unpinSlot(panel3, 0)
+        val finalPanel = PinnedPanelOperations.reconcile(1, slots4, groups4, listOf(a, b, c))
+        assertNull(finalPanel.pinnedSlots[0])
+        assertEquals(Item.App(c.key), finalPanel.pinnedSlots[1])
+        assertEquals(listOf(Item.App(a.key), Item.App(b.key)), finalPanel.drawerItems)
+    }
+
+    @Test
+    fun groupingAndDissolving_worksInBothPinnedAndDrawerZones() {
+        val a = info("a", "Alpha")
+        val b = info("b", "Beta")
+        val c = info("c", "Gamma")
+        val panel = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(Item.App(a.key), null, null, null),
+            drawerGroups = emptyList(),
+            installedApps = listOf(a, b, c),
+        )
+
+        // Drag drawer Beta onto pinned Alpha -> creates pinned group at slot 0.
+        val (slots1, groups1) = PinnedPanelOperations.groupIntoPinnedSlot(
+            panel = panel,
+            draggedApp = Item.App(b.key),
+            fromPinnedSlot = null,
+            targetSlot = 0,
+            groupId = "g-pinned",
+            defaultName = "Top",
+        )
+        val panel1 = PinnedPanelOperations.reconcile(1, slots1, groups1, listOf(a, b, c))
+        assertEquals(Item.Group("g-pinned", "Top", listOf(a.key, b.key)), panel1.pinnedSlots[0])
+        assertEquals(listOf(Item.App(c.key)), panel1.drawerItems)
+
+        // Remove Beta from pinned group back to drawer -> pinned group dissolves to Alpha at slot 0.
+        val (slots2, groups2) = PinnedPanelOperations.removeAppFromGroup(
+            panel = panel1,
+            groupId = "g-pinned",
+            appKey = b.key,
+            targetPinnedSlot = null,
+        )
+        val panel2 = PinnedPanelOperations.reconcile(1, slots2, groups2, listOf(a, b, c))
+        assertEquals(Item.App(a.key), panel2.pinnedSlots[0])
+        assertEquals(listOf(Item.App(b.key), Item.App(c.key)), panel2.drawerItems)
+    }
+}

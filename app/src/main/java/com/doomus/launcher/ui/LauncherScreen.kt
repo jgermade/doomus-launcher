@@ -31,6 +31,7 @@ import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -120,26 +122,32 @@ import com.doomus.launcher.data.NotificationShadeHelper
 import com.doomus.launcher.model.CellBounds
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopOperations
-import com.doomus.launcher.model.DragHoverTarget
 import com.doomus.launcher.model.DragTargetResolver
-import com.doomus.launcher.model.HoverDwellState
 import com.doomus.launcher.model.Item
+import com.doomus.launcher.model.LauncherLayout
 import com.doomus.launcher.model.PanelSnapDetent
 import com.doomus.launcher.model.PanelSnapPhysics
+import com.doomus.launcher.model.PinnedPanelOperations
 import com.doomus.launcher.model.Placement
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val PANEL_COLUMNS = 4
+private const val PANEL_COLUMNS = PinnedPanelOperations.DEFAULT_COLUMNS
 private val CLOSED_CONTENT_HEIGHT = 118.dp
-private val HALF_CONTENT_HEIGHT = 312.dp
+private val PINNED_ROW_STEP_HEIGHT = 96.dp
+private val DIVIDER_HEIGHT = 28.dp
 private val OPEN_TOP_MIN_CLEARANCE = 96.dp
 private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
 private val GROUP_EXIT_MARGIN = 24.dp
 private val EDGE_FLIP_THRESHOLD = 36.dp
 private const val EDGE_FLIP_DELAY_MS = 450L
 private val NOTIFICATION_PULL_DOWN_THRESHOLD = 48.dp
+
+private fun itemStableKey(item: Item): String = when (item) {
+    is Item.App -> "app:${item.key.userSerial}/${item.key.packageName}/${item.key.className}"
+    is Item.Group -> "grp:${item.id}"
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -169,6 +177,7 @@ fun LauncherScreen(
     var openAnchorPx by remember { mutableFloatStateOf(0f) }
     var halfAnchorPx by remember { mutableFloatStateOf(0f) }
     var closedAnchorPx by remember { mutableFloatStateOf(0f) }
+    var hasHalfAnchor by remember { mutableStateOf(false) }
 
     fun resolveDetentForRelease(offset: Float, velocity: Float): PanelDetent {
         val startDetent = when (panelState.currentValue) {
@@ -185,16 +194,17 @@ fun LauncherScreen(
                 halfOffsetPx = halfAnchorPx,
                 closedOffsetPx = closedAnchorPx,
                 density = density.density,
+                hasHalfDetent = hasHalfAnchor,
             )
         ) {
             PanelSnapDetent.Open -> PanelDetent.Open
-            PanelSnapDetent.Half -> PanelDetent.Half
+            PanelSnapDetent.Half -> if (hasHalfAnchor) PanelDetent.Half else PanelDetent.Open
             PanelSnapDetent.Closed -> PanelDetent.Closed
         }
     }
 
-    // Inertia-aware snap: stationary release settles gently to closest detent; release in motion
-    // preserves finger momentum into the next detent (or glides straight to Open/Closed on a fast flick).
+    // Inertia-aware snap: stationary release settles gently by zone; release in motion preserves
+    // momentum into the next detent (or glides straight to Open/Closed on a fast flick).
     val flingBehavior = remember(panelState, panelSnapSpec) {
         object : TargetedFlingBehavior {
             override suspend fun ScrollScope.performFling(
@@ -207,7 +217,6 @@ fun LauncherScreen(
                 val targetOffset = panelState.anchors.positionOf(targetDetent)
                 if (targetOffset.isNaN()) return 0f
 
-                // Preserve release momentum only when it moves toward the chosen target.
                 val movingTowardTarget = (targetOffset - startOffset) * initialVelocity > 0f
                 val effectiveVelocity = if (movingTowardTarget) {
                     initialVelocity.coerceIn(-4500f, 4500f)
@@ -233,8 +242,10 @@ fun LauncherScreen(
     }
 
     var dragSession by remember { mutableStateOf<DragSession?>(null) }
-    val panelCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
+    val pinnedCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
+    val drawerCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     val groupCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
+    var dividerCenterYPx by remember { mutableFloatStateOf(0f) }
     var groupCardBounds by remember { mutableStateOf(Rect.Zero) }
     var desktopGridBounds by remember { mutableStateOf(Rect.Zero) }
     var removeZoneBounds by remember { mutableStateOf(Rect.Zero) }
@@ -252,10 +263,15 @@ fun LauncherScreen(
     )
     val pagerState = rememberPagerState(initialPage = 0) { pageCount }
 
-    // Clear stale cell bounds when item count shrinks.
-    LaunchedEffect(uiState.panelItems.size) {
-        val validSize = uiState.panelItems.size
-        panelCellBounds.keys.filter { it >= validSize }.forEach { panelCellBounds.remove(it) }
+    // Clear stale cell bounds when item counts shrink.
+    LaunchedEffect(uiState.pinnedSlots.size) {
+        val validSize = uiState.pinnedSlots.size
+        pinnedCellBounds.keys.filter { it >= validSize }.forEach { pinnedCellBounds.remove(it) }
+    }
+
+    LaunchedEffect(uiState.drawerItems.size) {
+        val validSize = uiState.drawerItems.size
+        drawerCellBounds.keys.filter { it >= validSize }.forEach { drawerCellBounds.remove(it) }
     }
 
     LaunchedEffect(uiState.openGroup?.id, uiState.openGroup?.apps?.size) {
@@ -265,14 +281,14 @@ fun LauncherScreen(
 
     // Arm grouping or auto-open hovered group after dwelling in the center hit zone.
     LaunchedEffect(
-        dragSession?.dwellState?.candidateIndex,
+        dragSession?.dwellState?.candidate,
         dragSession?.dwellState?.enteredAtMs,
         uiState.openGroupRef,
         dragSession?.isDesktopDrag,
     ) {
         val session = dragSession ?: return@LaunchedEffect
         if (session.isDesktopDrag) return@LaunchedEffect
-        val candidateIdx = session.dwellState.candidateIndex ?: return@LaunchedEffect
+        val candidate = session.dwellState.candidate ?: return@LaunchedEffect
         if (uiState.openGroupRef != null && !session.hideOriginGroupVisual) return@LaunchedEffect
 
         val remaining = DragTargetResolver.GROUP_HOVER_MS -
@@ -282,31 +298,52 @@ fun LauncherScreen(
         }
 
         val latest = dragSession ?: return@LaunchedEffect
-        if (latest.isDesktopDrag || latest.dwellState.candidateIndex != candidateIdx) {
+        if (latest.isDesktopDrag || latest.dwellState.candidate != candidate) {
             return@LaunchedEffect
         }
-        val targetItem = uiState.panelItems.getOrNull(candidateIdx) ?: return@LaunchedEffect
+
+        val targetItem = if (candidate.isPinned) {
+            uiState.pinnedSlots.getOrNull(candidate.index)
+        } else {
+            uiState.drawerItems.getOrNull(candidate.index)
+        } ?: return@LaunchedEffect
 
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         when (targetItem) {
             is Item.App -> {
-                dragSession = latest.copy(
-                    hoverTarget = DragHoverTarget.GroupCandidate(
-                        targetIndex = candidateIdx,
+                val armedTarget = if (candidate.isPinned) {
+                    PanelDropTarget.PinnedGroupCandidate(
+                        slotIndex = candidate.index,
                         isExistingGroup = false,
                         armed = true,
-                    ),
-                )
+                    )
+                } else {
+                    PanelDropTarget.DrawerGroupCandidate(
+                        drawerIndex = candidate.index,
+                        isExistingGroup = false,
+                        armed = true,
+                    )
+                }
+                dragSession = latest.copy(panelTarget = armedTarget)
             }
 
             is Item.Group -> {
-                dragSession = latest.copy(
-                    hoverTarget = DragHoverTarget.GroupCandidate(
-                        targetIndex = candidateIdx,
+                val armedTarget = if (candidate.isPinned) {
+                    PanelDropTarget.PinnedGroupCandidate(
+                        slotIndex = candidate.index,
                         isExistingGroup = true,
                         armed = true,
-                    ),
-                    dwellState = HoverDwellState(),
+                    )
+                } else {
+                    PanelDropTarget.DrawerGroupCandidate(
+                        drawerIndex = candidate.index,
+                        isExistingGroup = true,
+                        armed = true,
+                    )
+                }
+                dragSession = latest.copy(
+                    panelTarget = armedTarget,
+                    dwellState = PanelDwellState(),
                     groupDropIndex = targetItem.apps.size,
                 )
                 controller.openGroup(targetItem.id)
@@ -333,7 +370,6 @@ fun LauncherScreen(
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         pagerState.animateScrollToPage(targetPage)
 
-        // Refresh drop preview on the newly selected page.
         val afterFlip = dragSession ?: return@LaunchedEffect
         val desired = DesktopOperations.pixelToPlacement(
             gridLeft = desktopGridBounds.left,
@@ -363,7 +399,6 @@ fun LauncherScreen(
     }
 
     // Reset dock scroll, search, and tab once the panel is closed AND no drag is active.
-    // Deferring until dragSession == null keeps the initiating tile mounted during panel->desktop drags.
     LaunchedEffect(panelState.currentValue, dragSession == null) {
         if (panelState.currentValue == PanelDetent.Closed && dragSession == null) {
             if (uiState.isSearchActive || uiState.searchQuery.isNotEmpty()) {
@@ -398,7 +433,7 @@ fun LauncherScreen(
             uiState.openGroupRef != null -> controller.closeGroup()
             uiState.isSearchActive || uiState.searchQuery.isNotEmpty() -> controller.closeSearch()
             panelState.currentValue != PanelDetent.Closed -> {
-                scope.launch { panelState.animateTo(PanelDetent.Closed) }
+                scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
             }
             pagerState.currentPage != 0 -> {
                 scope.launch { pagerState.animateScrollToPage(0) }
@@ -454,9 +489,81 @@ fun LauncherScreen(
         else -> null
     }
 
+    fun resolvePanelTarget(
+        session: DragSession,
+        x: Float,
+        y: Float,
+        nowMs: Long,
+    ): Pair<PanelDropTarget, PanelDwellState> {
+        val originPinnedSlot = (session.origin as? DragOrigin.Pinned)?.slotIndex
+        val originDrawerKey = (session.origin as? DragOrigin.Drawer)?.itemKey
+
+        // 1. Check pinned slots (including empty null slots!).
+        val hitPinned = pinnedCellBounds.values.firstOrNull { it.contains(x, y) }
+        if (hitPinned != null && hitPinned.index in uiState.pinnedSlots.indices) {
+            val slotIdx = hitPinned.index
+            val existing = uiState.pinnedSlots[slotIdx]
+            if (slotIdx == originPinnedSlot || existing == null) {
+                return PanelDropTarget.PinnedSlot(slotIdx) to PanelDwellState()
+            }
+            val canGroup = session.item is Item.App && hitPinned.isInGroupCore(x, y)
+            if (!canGroup) {
+                return PanelDropTarget.PinnedSlot(slotIdx) to PanelDwellState()
+            }
+            val key = PanelDwellKey(isPinned = true, index = slotIdx)
+            val nextDwell = if (session.dwellState.candidate == key) {
+                session.dwellState
+            } else {
+                PanelDwellState(candidate = key, enteredAtMs = nowMs)
+            }
+            val armed = (nowMs - nextDwell.enteredAtMs).coerceAtLeast(0L) >= DragTargetResolver.GROUP_HOVER_MS
+            return PanelDropTarget.PinnedGroupCandidate(
+                slotIndex = slotIdx,
+                isExistingGroup = existing is Item.Group,
+                armed = armed,
+            ) to nextDwell
+        }
+
+        // 2. Check alphabetical drawer items below the divider.
+        val hitDrawer = drawerCellBounds.values.firstOrNull { it.contains(x, y) }
+        if (hitDrawer != null && hitDrawer.index in uiState.drawerItems.indices) {
+            val drawerIdx = hitDrawer.index
+            val targetItem = uiState.drawerItems[drawerIdx]
+            val isSelf = originDrawerKey != null && itemStableKey(targetItem) == originDrawerKey
+            if (!isSelf && session.item is Item.App && hitDrawer.isInGroupCore(x, y)) {
+                val key = PanelDwellKey(isPinned = false, index = drawerIdx)
+                val nextDwell = if (session.dwellState.candidate == key) {
+                    session.dwellState
+                } else {
+                    PanelDwellState(candidate = key, enteredAtMs = nowMs)
+                }
+                val armed = (nowMs - nextDwell.enteredAtMs).coerceAtLeast(0L) >= DragTargetResolver.GROUP_HOVER_MS
+                return PanelDropTarget.DrawerGroupCandidate(
+                    drawerIndex = drawerIdx,
+                    isExistingGroup = targetItem is Item.Group,
+                    armed = armed,
+                ) to nextDwell
+            }
+            val target = if (session.origin is DragOrigin.Pinned) {
+                PanelDropTarget.UnpinToDrawer
+            } else {
+                PanelDropTarget.None
+            }
+            return target to PanelDwellState()
+        }
+
+        // 3. Below the divider line (empty space in drawer) -> unpin if coming from a pinned slot.
+        if (session.origin is DragOrigin.Pinned && dividerCenterYPx > 0f && y > dividerCenterYPx) {
+            return PanelDropTarget.UnpinToDrawer to PanelDwellState()
+        }
+
+        return PanelDropTarget.None to PanelDwellState()
+    }
+
     fun transitionDragToDesktop(current: DragSession, nextPos: Offset) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        val sourcePanelIndex = (current.origin as? DragOrigin.Panel)?.index
+        val sourcePinned = (current.origin as? DragOrigin.Pinned)?.slotIndex
+        val sourceDrawer = (current.origin as? DragOrigin.Drawer)?.itemKey
         val (preview, full) = computeDesktopPreview(
             pointerRoot = nextPos,
             widthCells = 1,
@@ -464,18 +571,20 @@ fun LauncherScreen(
             excludeIndex = null,
         )
         dragSession = current.copy(
-            origin = DragOrigin.PanelToDesktop(sourcePanelIndex),
+            origin = DragOrigin.PanelToDesktop(
+                sourcePinnedSlot = sourcePinned,
+                sourceDrawerKey = sourceDrawer,
+            ),
             pointerRoot = nextPos,
-            hoverTarget = DragHoverTarget.None,
-            dwellState = HoverDwellState(),
+            panelTarget = PanelDropTarget.None,
+            dwellState = PanelDwellState(),
             groupDropIndex = null,
-            hoveringDesktopZone = false,
             desktopPreviewPlacement = preview,
             desktopPageFull = full,
             edgeFlipDirection = resolveEdgeDirection(nextPos.x),
         )
         if (panelState.targetValue != PanelDetent.Closed) {
-            scope.launch { panelState.animateTo(PanelDetent.Closed) }
+            scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
         }
     }
 
@@ -485,7 +594,7 @@ fun LauncherScreen(
         val openGroup = uiState.openGroup
         val now = SystemClock.uptimeMillis()
 
-        // Case 0: Active drag on the Desktop (either existing desktop item or transitioned from panel).
+        // Case 0: Active drag on the Desktop.
         if (current.isDesktopDrag) {
             val isExistingDesktop = current.origin is DragOrigin.Desktop
             val overRemove = isExistingDesktop &&
@@ -512,7 +621,7 @@ fun LauncherScreen(
             return
         }
 
-        // Case 1: Dragging inside an open group card (either reordering or about to drop in).
+        // Case 1: Dragging inside an open group card.
         if (openGroup != null && !current.hideOriginGroupVisual) {
             val exited = groupCardBounds != Rect.Zero && DragTargetResolver.hasExitedBounds(
                 left = groupCardBounds.left,
@@ -527,45 +636,26 @@ fun LauncherScreen(
             if (exited) {
                 when (val origin = current.origin) {
                     is DragOrigin.Group -> {
-                        // Detach visually without unmounting the pointer host until finger lifts.
-                        val (target, nextDwell) = DragTargetResolver.resolve(
-                            draggedItem = current.item,
-                            draggedIndex = null,
-                            items = uiState.panelItems,
-                            cells = panelCellBounds.values.toList(),
-                            x = nextPos.x,
-                            y = nextPos.y,
-                            nowMs = now,
-                            dwellState = HoverDwellState(),
-                        )
-                        dragSession = current.copy(
+                        val detached = current.copy(
                             origin = DragOrigin.DetachedFromGroup(origin.groupId),
                             pointerRoot = nextPos,
-                            hoverTarget = target,
-                            dwellState = nextDwell,
                             groupDropIndex = null,
                             hideOriginGroupVisual = true,
+                            dwellState = PanelDwellState(),
                         )
+                        val (target, nextDwell) = resolvePanelTarget(detached, nextPos.x, nextPos.y, now)
+                        dragSession = detached.copy(panelTarget = target, dwellState = nextDwell)
                     }
 
                     else -> {
                         controller.closeGroup()
-                        val (target, nextDwell) = DragTargetResolver.resolve(
-                            draggedItem = current.item,
-                            draggedIndex = (origin as? DragOrigin.Panel)?.index,
-                            items = uiState.panelItems,
-                            cells = panelCellBounds.values.toList(),
-                            x = nextPos.x,
-                            y = nextPos.y,
-                            nowMs = now,
-                            dwellState = HoverDwellState(),
-                        )
-                        dragSession = current.copy(
+                        val updated = current.copy(
                             pointerRoot = nextPos,
-                            hoverTarget = target,
-                            dwellState = nextDwell,
                             groupDropIndex = null,
+                            dwellState = PanelDwellState(),
                         )
+                        val (target, nextDwell) = resolvePanelTarget(updated, nextPos.x, nextPos.y, now)
+                        dragSession = updated.copy(panelTarget = target, dwellState = nextDwell)
                     }
                 }
             } else {
@@ -587,21 +677,11 @@ fun LauncherScreen(
             return
         }
 
-        // Case 3: Dragging over the main panel grid.
-        val draggedIndex = (current.origin as? DragOrigin.Panel)?.index
-        val (target, nextDwell) = DragTargetResolver.resolve(
-            draggedItem = current.item,
-            draggedIndex = draggedIndex,
-            items = uiState.panelItems,
-            cells = panelCellBounds.values.toList(),
-            x = nextPos.x,
-            y = nextPos.y,
-            nowMs = now,
-            dwellState = current.dwellState,
-        )
+        // Case 3: Dragging over pinned slots or alphabetical drawer.
+        val (target, nextDwell) = resolvePanelTarget(current, nextPos.x, nextPos.y, now)
         dragSession = current.copy(
             pointerRoot = nextPos,
-            hoverTarget = target,
+            panelTarget = target,
             dwellState = nextDwell,
         )
     }
@@ -638,33 +718,94 @@ fun LauncherScreen(
                 }
             }
 
-            is DragOrigin.Panel -> {
+            is DragOrigin.Pinned -> {
                 if (openGroup != null && draggedApp != null) {
                     controller.insertAppIntoGroup(
                         groupId = openGroup.id,
                         appKey = draggedApp.key,
+                        fromPinnedSlot = origin.slotIndex,
                         insertIndex = session.groupDropIndex,
                     )
                 } else {
-                    when (val target = session.hoverTarget) {
-                        is DragHoverTarget.GroupCandidate -> {
-                            if (target.armed) {
-                                if (target.isExistingGroup) {
-                                    controller.addAppToGroup(origin.index, target.targetIndex)
-                                } else {
-                                    controller.createGroup(origin.index, target.targetIndex)
-                                }
+                    when (val target = session.panelTarget) {
+                        is PanelDropTarget.PinnedGroupCandidate -> {
+                            if (target.armed && draggedApp != null) {
+                                controller.groupIntoPinnedSlot(
+                                    draggedApp = draggedApp,
+                                    fromPinnedSlot = origin.slotIndex,
+                                    targetSlot = target.slotIndex,
+                                )
                             } else {
-                                // Unarmed center hover falls back to reorder: no accidental groups.
-                                controller.movePanelItem(origin.index, target.targetIndex)
+                                controller.moveOrSwapPinned(origin.slotIndex, target.slotIndex)
                             }
                         }
 
-                        is DragHoverTarget.Reorder -> {
-                            controller.movePanelItem(origin.index, target.targetIndex)
+                        is PanelDropTarget.PinnedSlot -> {
+                            controller.moveOrSwapPinned(origin.slotIndex, target.slotIndex)
                         }
 
-                        DragHoverTarget.None -> Unit
+                        is PanelDropTarget.DrawerGroupCandidate -> {
+                            val drawerTarget = uiState.drawerItems.getOrNull(target.drawerIndex)
+                            if (target.armed && draggedApp != null && drawerTarget != null) {
+                                controller.groupIntoDrawerItem(
+                                    draggedApp = draggedApp,
+                                    fromPinnedSlot = origin.slotIndex,
+                                    targetItem = drawerTarget,
+                                )
+                            } else {
+                                controller.unpinSlot(origin.slotIndex)
+                            }
+                        }
+
+                        PanelDropTarget.UnpinToDrawer -> {
+                            controller.unpinSlot(origin.slotIndex)
+                        }
+
+                        PanelDropTarget.None -> Unit
+                    }
+                }
+            }
+
+            is DragOrigin.Drawer -> {
+                if (openGroup != null && draggedApp != null) {
+                    controller.insertAppIntoGroup(
+                        groupId = openGroup.id,
+                        appKey = draggedApp.key,
+                        fromPinnedSlot = null,
+                        insertIndex = session.groupDropIndex,
+                    )
+                } else {
+                    when (val target = session.panelTarget) {
+                        is PanelDropTarget.PinnedGroupCandidate -> {
+                            if (target.armed && draggedApp != null) {
+                                controller.groupIntoPinnedSlot(
+                                    draggedApp = draggedApp,
+                                    fromPinnedSlot = null,
+                                    targetSlot = target.slotIndex,
+                                )
+                            } else {
+                                controller.pinDrawerItemToSlot(session.item, target.slotIndex)
+                            }
+                        }
+
+                        is PanelDropTarget.PinnedSlot -> {
+                            controller.pinDrawerItemToSlot(session.item, target.slotIndex)
+                        }
+
+                        is PanelDropTarget.DrawerGroupCandidate -> {
+                            val drawerTarget = uiState.drawerItems.getOrNull(target.drawerIndex)
+                            if (target.armed && draggedApp != null && drawerTarget != null) {
+                                controller.groupIntoDrawerItem(
+                                    draggedApp = draggedApp,
+                                    fromPinnedSlot = null,
+                                    targetItem = drawerTarget,
+                                )
+                            }
+                        }
+
+                        PanelDropTarget.UnpinToDrawer,
+                        PanelDropTarget.None,
+                        -> Unit
                     }
                 }
             }
@@ -678,56 +819,55 @@ fun LauncherScreen(
 
             is DragOrigin.DetachedFromGroup -> {
                 if (draggedApp != null) {
-                    val target = session.hoverTarget
-                    val targetItem = when (target) {
-                        is DragHoverTarget.GroupCandidate ->
-                            uiState.panelItems.getOrNull(target.targetIndex)
-                        is DragHoverTarget.Reorder ->
-                            uiState.panelItems.getOrNull(target.targetIndex)
-                        DragHoverTarget.None -> null
-                    }
-
-                    when {
-                        target is DragHoverTarget.GroupCandidate &&
-                            target.armed &&
-                            targetItem is Item.App -> {
-                            controller.moveAppFromGroupToNewGroup(
-                                sourceGroupId = origin.sourceGroupId,
-                                appKey = draggedApp.key,
-                                targetAppKey = targetItem.key,
-                            )
+                    when (val target = session.panelTarget) {
+                        is PanelDropTarget.PinnedGroupCandidate -> {
+                            if (target.armed) {
+                                controller.moveAppFromGroupToPinnedGroup(
+                                    sourceGroupId = origin.sourceGroupId,
+                                    appKey = draggedApp.key,
+                                    targetPinnedSlot = target.slotIndex,
+                                )
+                            } else {
+                                controller.removeAppFromGroup(
+                                    groupId = origin.sourceGroupId,
+                                    appKey = draggedApp.key,
+                                    targetPinnedSlot = target.slotIndex,
+                                )
+                            }
                         }
 
-                        target is DragHoverTarget.GroupCandidate &&
-                            target.armed &&
-                            targetItem is Item.Group -> {
-                            controller.moveAppBetweenGroups(
-                                sourceGroupId = origin.sourceGroupId,
-                                appKey = draggedApp.key,
-                                targetGroupId = targetItem.id,
-                            )
-                        }
-
-                        target is DragHoverTarget.GroupCandidate -> {
+                        is PanelDropTarget.PinnedSlot -> {
                             controller.removeAppFromGroup(
                                 groupId = origin.sourceGroupId,
                                 appKey = draggedApp.key,
-                                insertAtPanelIndex = target.targetIndex,
+                                targetPinnedSlot = target.slotIndex,
                             )
                         }
 
-                        target is DragHoverTarget.Reorder -> {
-                            controller.removeAppFromGroup(
-                                groupId = origin.sourceGroupId,
-                                appKey = draggedApp.key,
-                                insertAtPanelIndex = target.targetIndex,
-                            )
+                        is PanelDropTarget.DrawerGroupCandidate -> {
+                            val drawerTarget = uiState.drawerItems.getOrNull(target.drawerIndex)
+                            if (target.armed && drawerTarget != null) {
+                                controller.moveAppFromGroupToDrawerGroup(
+                                    sourceGroupId = origin.sourceGroupId,
+                                    appKey = draggedApp.key,
+                                    targetItem = drawerTarget,
+                                )
+                            } else {
+                                controller.removeAppFromGroup(
+                                    groupId = origin.sourceGroupId,
+                                    appKey = draggedApp.key,
+                                    targetPinnedSlot = null,
+                                )
+                            }
                         }
 
-                        else -> {
+                        PanelDropTarget.UnpinToDrawer,
+                        PanelDropTarget.None,
+                        -> {
                             controller.removeAppFromGroup(
                                 groupId = origin.sourceGroupId,
                                 appKey = draggedApp.key,
+                                targetPinnedSlot = null,
                             )
                         }
                     }
@@ -750,8 +890,6 @@ fun LauncherScreen(
         val maxWidthPx = with(density) { maxWidth.toPx() }
 
         val closedHeightPx = with(density) { CLOSED_CONTENT_HEIGHT.toPx() } + navBarBottomPx
-        val halfHeightPx = (with(density) { HALF_CONTENT_HEIGHT.toPx() } + navBarBottomPx)
-            .coerceAtMost(maxHeightPx * 0.56f)
 
         // Leave breathing space at the top when Open, but expand all the way to the status bar
         // during Search mode so results have maximum room above the keyboard.
@@ -770,14 +908,22 @@ fun LauncherScreen(
             label = "openOffset",
         )
         val closedOffsetPx = (maxHeightPx - closedHeightPx).coerceAtLeast(openOffsetPx)
-        val halfOffsetPx = (maxHeightPx - halfHeightPx)
-            .coerceIn(openOffsetPx, closedOffsetPx)
+
+        // Half detent height tracks pinnedRows dynamically (only active when pinnedRows >= 2).
+        val desiredHalfHeightPx = with(density) {
+            (20.dp + 4.dp + (PINNED_ROW_STEP_HEIGHT * uiState.pinnedRows) + DIVIDER_HEIGHT + 8.dp).toPx()
+        } + navBarBottomPx
+        val halfOffsetPx = (maxHeightPx - desiredHalfHeightPx)
+            .coerceIn(openOffsetPx + with(density) { 48.dp.toPx() }, closedOffsetPx)
+        val enableHalfDetent = uiState.hasHalfDetent && (closedOffsetPx - halfOffsetPx) > with(density) { 40.dp.toPx() }
         val panelSheetHeightDp = with(density) { (maxHeightPx - openOffsetPx).toDp() }
 
-        val anchors = remember(openOffsetPx, halfOffsetPx, closedOffsetPx) {
+        val anchors = remember(openOffsetPx, halfOffsetPx, closedOffsetPx, enableHalfDetent) {
             DraggableAnchors {
                 PanelDetent.Open at openOffsetPx
-                PanelDetent.Half at halfOffsetPx
+                if (enableHalfDetent) {
+                    PanelDetent.Half at halfOffsetPx
+                }
                 PanelDetent.Closed at closedOffsetPx
             }
         }
@@ -788,6 +934,7 @@ fun LauncherScreen(
             openAnchorPx = openOffsetPx
             halfAnchorPx = halfOffsetPx
             closedAnchorPx = closedOffsetPx
+            hasHalfAnchor = enableHalfDetent
             screenWidthPx = maxWidthPx
             currentPanelTopPx = currentOffset
         }
@@ -797,14 +944,30 @@ fun LauncherScreen(
         } else {
             1f
         }
-        // Ramps 0f -> 1f progressively from Closed (dock) to Half, staying at 1f through Open.
-        val halfProgress = if (closedOffsetPx > halfOffsetPx) {
-            ((closedOffsetPx - currentOffset) / (closedOffsetPx - halfOffsetPx)).coerceIn(0f, 1f)
+        // Ramps 0f -> 1f progressively from Closed (dock) to Half (or over first 220dp when 1-row dock).
+        val overlayRampDistancePx = if (enableHalfDetent) {
+            (closedOffsetPx - halfOffsetPx).coerceAtLeast(1f)
         } else {
-            openProgress
+            minOf(with(density) { 220.dp.toPx() }, (closedOffsetPx - openOffsetPx).coerceAtLeast(1f))
         }
+        val halfProgress = ((closedOffsetPx - currentOffset) / overlayRampDistancePx).coerceIn(0f, 1f)
+
         val isPanelOpen = panelState.targetValue == PanelDetent.Open || openProgress > 0.7f
-        val drawerRowsAlpha = ((openProgress - 0.03f) / 0.15f).coerceIn(0f, 1f)
+
+        // Visibility curves:
+        // - Row 0 (dock): always visible.
+        // - Pinned rows 1..N-1 + divider: fade in smoothly as panel leaves Closed toward Half.
+        // - Alphabetical drawer below divider: hidden in Closed & Half (when Half enabled), fading in toward Open.
+        val pinnedExtraAlpha = ((closedOffsetPx - currentOffset) / with(density) { 56.dp.toPx() })
+            .coerceIn(0f, 1f)
+        val dividerAlpha = ((closedOffsetPx - currentOffset) / with(density) { 44.dp.toPx() })
+            .coerceIn(0f, 1f)
+        val alphabeticalDrawerAlpha = if (enableHalfDetent) {
+            ((halfOffsetPx - currentOffset) / with(density) { 72.dp.toPx() }).coerceIn(0f, 1f)
+        } else {
+            ((openProgress - 0.03f) / 0.15f).coerceIn(0f, 1f)
+        }
+
         val showDesktopDropZone = dragSession != null &&
             !isDesktopDrag &&
             (openProgress > 0.15f) &&
@@ -817,7 +980,7 @@ fun LauncherScreen(
         ).coerceIn(0f, 1f)
 
         // Synchronously update window behind-blur radius on Android 12+ (API 31+) in lockstep with
-        // the overlay scrim. Quantized in 4px steps (with exact 0 and 64 endpoints) so fast inertia
+        // the overlay scrim. Quantized in 4px steps (exact 0 and 64 endpoints) so fast inertia
         // flings never flood WindowManager IPC while remaining visually smooth.
         val targetWallpaperBlurPx = when {
             overlayProgress <= 0.01f -> 0
@@ -927,8 +1090,7 @@ fun LauncherScreen(
         }
 
         // Layer 1 + 2: Persistent background container holding a single never-unmounting vertical
-        // anchoredDraggable so fast inertia flings from either the desktop or the dimmed overlay
-        // never cancel mid-animation.
+        // anchoredDraggable so fast inertia flings never cancel mid-animation.
         val canPullDownNotifications by rememberUpdatedState(
             dragSession == null &&
                 uiState.openGroupRef == null &&
@@ -1012,7 +1174,7 @@ fun LauncherScreen(
                     ),
             )
 
-            // Always-mounted visual scrim tied 1:1 to overlayProgress (never mounts/unmounts mid-fling).
+            // Always-mounted visual scrim tied 1:1 to overlayProgress.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1061,7 +1223,9 @@ fun LauncherScreen(
             }
         }
 
-        // Layer 2: Unified Dock + Drawer panel driven by anchoredDraggable.
+        // Layer 3: Unified Pinned Zone + Draggable Divider + Alphabetical Drawer panel.
+        val dockAllEmpty = uiState.pinnedSlots.take(PANEL_COLUMNS).all { it == null }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1089,7 +1253,7 @@ fun LauncherScreen(
                             PanelDetent.Half -> PanelDetent.Open
                             PanelDetent.Open -> PanelDetent.Closed
                         }
-                        scope.launch { panelState.animateTo(next) }
+                        scope.launch { panelState.animateTo(next, panelSnapSpec) }
                     }
                     .padding(top = 10.dp, bottom = 6.dp)
                     .semantics { contentDescription = handleDescription },
@@ -1160,23 +1324,14 @@ fun LauncherScreen(
                     }
                 }
 
-                uiState.panelItems.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.no_apps_found),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
                 else -> {
-                    // Single unified grid: row 0 (first 4 items) is the dock; remaining rows are the drawer.
+                    // Single unified grid:
+                    // 1) Pinned manual-order zone (with empty slots; row 0 = Dock; all rows = Half)
+                    // 2) Draggable horizontal divider (resizes pinnedRows 1..4)
+                    // 3) Alphabetical drawer (all remaining apps + drawer groups)
+                    val isDraggingInPanel = dragSession != null && !isDesktopDrag
+                    val panelTarget = dragSession?.panelTarget ?: PanelDropTarget.None
+
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Fixed(PANEL_COLUMNS),
@@ -1191,95 +1346,220 @@ fun LauncherScreen(
                             bottom = 16.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        // Section 1: Pinned slots (row 0 = Dock, rows 0..pinnedRows-1 = Half)
                         itemsIndexed(
-                            items = uiState.panelItems,
-                            key = { _, item ->
-                                when (item) {
-                                    is Item.App ->
-                                        "app:${item.key.userSerial}/${item.key.packageName}/${item.key.className}"
-                                    is Item.Group -> "grp:${item.id}"
-                                }
-                            },
-                        ) { index, item ->
-                            val isDragged = when (val origin = dragSession?.origin) {
-                                is DragOrigin.Panel -> origin.index == index
-                                is DragOrigin.PanelToDesktop -> origin.sourcePanelIndex == index
-                                else -> false
-                            }
-                            val hover = dragSession?.hoverTarget
-                            val isGroupArmed = !isDesktopDrag &&
-                                hover is DragHoverTarget.GroupCandidate &&
-                                hover.targetIndex == index &&
-                                hover.armed
-                            val isReorderTarget = !isDesktopDrag && !isDragged && (
-                                (hover is DragHoverTarget.Reorder && hover.targetIndex == index) ||
-                                    (hover is DragHoverTarget.GroupCandidate &&
-                                        hover.targetIndex == index &&
-                                        !hover.armed)
-                                )
-                            var tileBounds by remember { mutableStateOf(Rect.Zero) }
-                            val isDockRow = index < PANEL_COLUMNS
-                            val rowAlpha = if (isDockRow) 1f else drawerRowsAlpha
-                            val rowInteractive = isDockRow || openProgress > 0.08f
+                            items = uiState.pinnedSlots,
+                            key = { slotIndex, _ -> "pinned-slot-$slotIndex" },
+                        ) { slotIndex, slotItem ->
+                            val isDockRow = slotIndex < PANEL_COLUMNS
+                            val slotAlpha = if (isDockRow) 1f else pinnedExtraAlpha
+                            val slotInteractive = isDockRow || pinnedExtraAlpha > 0.2f
 
-                            PanelItemTile(
-                                item = item,
-                                appsByKey = uiState.appsByKey,
-                                iconCache = iconCache,
-                                cacheVersion = cacheVersion,
-                                isBeingDragged = isDragged,
-                                isReorderTarget = isReorderTarget,
-                                isGroupArmed = isGroupArmed,
-                                showLabel = true,
-                                modifier = Modifier
-                                    .alpha(rowAlpha)
-                                    .onGloballyPositioned { coords ->
-                                        val rect = coords.boundsInRoot()
-                                        tileBounds = rect
-                                        panelCellBounds[index] = CellBounds(
-                                            index = index,
-                                            left = rect.left,
-                                            top = rect.top,
-                                            right = rect.right,
-                                            bottom = rect.bottom,
-                                        )
-                                    }
-                                    .clickable(enabled = dragSession == null && rowInteractive) {
-                                        when (item) {
-                                            is Item.App -> launchWithFeedback(item.key)
-                                            is Item.Group -> controller.openGroup(item.id)
+                            val isDropTarget = isDraggingInPanel && (
+                                (panelTarget is PanelDropTarget.PinnedSlot && panelTarget.slotIndex == slotIndex) ||
+                                    (panelTarget is PanelDropTarget.PinnedGroupCandidate &&
+                                        panelTarget.slotIndex == slotIndex &&
+                                        !panelTarget.armed)
+                                )
+                            val isGroupArmed = isDraggingInPanel &&
+                                panelTarget is PanelDropTarget.PinnedGroupCandidate &&
+                                panelTarget.slotIndex == slotIndex &&
+                                panelTarget.armed
+
+                            if (slotItem == null) {
+                                EmptyPinnedSlotTile(
+                                    isDragging = isDraggingInPanel,
+                                    isDropTarget = isDropTarget,
+                                    showSubtleOutline = dockAllEmpty || openProgress > 0.15f,
+                                    modifier = Modifier
+                                        .alpha(slotAlpha)
+                                        .onGloballyPositioned { coords ->
+                                            val rect = coords.boundsInRoot()
+                                            pinnedCellBounds[slotIndex] = CellBounds(
+                                                index = slotIndex,
+                                                left = rect.left,
+                                                top = rect.top,
+                                                right = rect.right,
+                                                bottom = rect.bottom,
+                                            )
+                                        },
+                                )
+                            } else {
+                                val isDragged = when (val origin = dragSession?.origin) {
+                                    is DragOrigin.Pinned -> origin.slotIndex == slotIndex
+                                    is DragOrigin.PanelToDesktop -> origin.sourcePinnedSlot == slotIndex
+                                    else -> false
+                                }
+                                var tileBounds by remember { mutableStateOf(Rect.Zero) }
+
+                                PanelItemTile(
+                                    item = slotItem,
+                                    appsByKey = uiState.appsByKey,
+                                    iconCache = iconCache,
+                                    cacheVersion = cacheVersion,
+                                    isBeingDragged = isDragged,
+                                    isReorderTarget = !isDragged && isDropTarget,
+                                    isGroupArmed = isGroupArmed,
+                                    showLabel = true,
+                                    modifier = Modifier
+                                        .alpha(slotAlpha)
+                                        .onGloballyPositioned { coords ->
+                                            val rect = coords.boundsInRoot()
+                                            tileBounds = rect
+                                            pinnedCellBounds[slotIndex] = CellBounds(
+                                                index = slotIndex,
+                                                left = rect.left,
+                                                top = rect.top,
+                                                right = rect.right,
+                                                bottom = rect.bottom,
+                                            )
                                         }
-                                    }
-                                    .pointerInput(item, index) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { localOffset ->
-                                                haptic.performHapticFeedback(
-                                                    HapticFeedbackType.LongPress,
-                                                )
-                                                val rootPos = Offset(
-                                                    x = tileBounds.left + localOffset.x,
-                                                    y = tileBounds.top + localOffset.y,
-                                                )
-                                                dragSession = DragSession(
-                                                    item = item,
-                                                    origin = DragOrigin.Panel(index),
-                                                    pointerRoot = rootPos,
-                                                    hoverTarget = DragHoverTarget.Reorder(index),
-                                                )
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                updateDragPointer(dragAmount)
-                                            },
-                                            onDragEnd = { finishDrag() },
-                                            onDragCancel = {
-                                                dragSession = null
-                                            },
-                                        )
-                                    },
+                                        .clickable(enabled = dragSession == null && slotInteractive) {
+                                            when (slotItem) {
+                                                is Item.App -> launchWithFeedback(slotItem.key)
+                                                is Item.Group -> controller.openGroup(slotItem.id)
+                                            }
+                                        }
+                                        .pointerInput(slotItem, slotIndex, slotInteractive) {
+                                            if (!slotInteractive) return@pointerInput
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { localOffset ->
+                                                    haptic.performHapticFeedback(
+                                                        HapticFeedbackType.LongPress,
+                                                    )
+                                                    val rootPos = Offset(
+                                                        x = tileBounds.left + localOffset.x,
+                                                        y = tileBounds.top + localOffset.y,
+                                                    )
+                                                    dragSession = DragSession(
+                                                        item = slotItem,
+                                                        origin = DragOrigin.Pinned(slotIndex),
+                                                        pointerRoot = rootPos,
+                                                        panelTarget = PanelDropTarget.PinnedSlot(slotIndex),
+                                                    )
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    updateDragPointer(dragAmount)
+                                                },
+                                                onDragEnd = { finishDrag() },
+                                                onDragCancel = { dragSession = null },
+                                            )
+                                        },
+                                )
+                            }
+                        }
+
+                        // Section 2: Draggable horizontal divider (resizes pinnedRows 1..4)
+                        item(
+                            key = "pinned-divider",
+                            span = { GridItemSpan(PANEL_COLUMNS) },
+                        ) {
+                            DraggablePinnedDivider(
+                                pinnedRows = uiState.pinnedRows,
+                                enabled = dragSession == null && openProgress > 0.25f,
+                                highlightUnpin = isDraggingInPanel && panelTarget == PanelDropTarget.UnpinToDrawer,
+                                onResizeRows = controller::setPinnedRows,
+                                onCenterYChanged = { dividerCenterYPx = it },
+                                modifier = Modifier.alpha(dividerAlpha),
                             )
+                        }
+
+                        // Section 3: Alphabetical drawer below the divider
+                        if (uiState.drawerItems.isEmpty() && uiState.pinnedSlots.all { it == null }) {
+                            item(
+                                key = "empty-apps",
+                                span = { GridItemSpan(PANEL_COLUMNS) },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 48.dp)
+                                        .alpha(alphabeticalDrawerAlpha),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.no_apps_found),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = uiState.drawerItems,
+                                key = { _, item -> "drawer:${itemStableKey(item)}" },
+                            ) { drawerIndex, item ->
+                                val stableKey = itemStableKey(item)
+                                val drawerInteractive = alphabeticalDrawerAlpha > 0.2f
+                                val isDragged = when (val origin = dragSession?.origin) {
+                                    is DragOrigin.Drawer -> origin.itemKey == stableKey
+                                    is DragOrigin.PanelToDesktop -> origin.sourceDrawerKey == stableKey
+                                    else -> false
+                                }
+                                val isGroupArmed = isDraggingInPanel &&
+                                    panelTarget is PanelDropTarget.DrawerGroupCandidate &&
+                                    panelTarget.drawerIndex == drawerIndex &&
+                                    panelTarget.armed
+                                var tileBounds by remember { mutableStateOf(Rect.Zero) }
+
+                                PanelItemTile(
+                                    item = item,
+                                    appsByKey = uiState.appsByKey,
+                                    iconCache = iconCache,
+                                    cacheVersion = cacheVersion,
+                                    isBeingDragged = isDragged,
+                                    isReorderTarget = false,
+                                    isGroupArmed = isGroupArmed,
+                                    showLabel = true,
+                                    modifier = Modifier
+                                        .alpha(alphabeticalDrawerAlpha)
+                                        .onGloballyPositioned { coords ->
+                                            val rect = coords.boundsInRoot()
+                                            tileBounds = rect
+                                            drawerCellBounds[drawerIndex] = CellBounds(
+                                                index = drawerIndex,
+                                                left = rect.left,
+                                                top = rect.top,
+                                                right = rect.right,
+                                                bottom = rect.bottom,
+                                            )
+                                        }
+                                        .clickable(enabled = dragSession == null && drawerInteractive) {
+                                            when (item) {
+                                                is Item.App -> launchWithFeedback(item.key)
+                                                is Item.Group -> controller.openGroup(item.id)
+                                            }
+                                        }
+                                        .pointerInput(stableKey, drawerInteractive) {
+                                            if (!drawerInteractive) return@pointerInput
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { localOffset ->
+                                                    haptic.performHapticFeedback(
+                                                        HapticFeedbackType.LongPress,
+                                                    )
+                                                    val rootPos = Offset(
+                                                        x = tileBounds.left + localOffset.x,
+                                                        y = tileBounds.top + localOffset.y,
+                                                    )
+                                                    dragSession = DragSession(
+                                                        item = item,
+                                                        origin = DragOrigin.Drawer(stableKey),
+                                                        pointerRoot = rootPos,
+                                                    )
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    updateDragPointer(dragAmount)
+                                                },
+                                                onDragEnd = { finishDrag() },
+                                                onDragCancel = { dragSession = null },
+                                            )
+                                        },
+                                )
+                            }
                         }
                     }
                 }
@@ -1307,7 +1587,7 @@ fun LauncherScreen(
             }
         }
 
-        // Layer 3: Open group overlay (supports panel groups and desktop group shortcuts).
+        // Layer 4: Open group overlay (supports panel groups and desktop group shortcuts).
         val openGroup = uiState.openGroup
         if (openGroup != null) {
             GroupOverlay(
@@ -1347,7 +1627,7 @@ fun LauncherScreen(
             )
         }
 
-        // Layer 4: Root-level floating preview of the currently dragged item.
+        // Layer 5: Root-level floating preview of the currently dragged item.
         val activeDrag = dragSession
         if (activeDrag != null) {
             val halfPreviewPx = with(density) { 42.dp.toPx() }
@@ -1370,6 +1650,113 @@ fun LauncherScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = navBarBottomDp + 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun DraggablePinnedDivider(
+    pinnedRows: Int,
+    enabled: Boolean,
+    highlightUnpin: Boolean,
+    onResizeRows: (Int) -> Unit,
+    onCenterYChanged: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val stepPx = with(density) { PINNED_ROW_STEP_HEIGHT.toPx() }
+    val currentRows by rememberUpdatedState(pinnedRows)
+    val currentOnResizeRows by rememberUpdatedState(onResizeRows)
+    var isDraggingDivider by remember { mutableStateOf(false) }
+
+    val lineColor = when {
+        isDraggingDivider -> MaterialTheme.colorScheme.primary
+        highlightUnpin -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+        else -> Color(0x33FFFFFF)
+    }
+    val pillColor = when {
+        isDraggingDivider -> MaterialTheme.colorScheme.primary
+        else -> Color(0x66FFFFFF)
+    }
+    val description = stringResource(R.string.divider_drag_description)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(DIVIDER_HEIGHT)
+            .onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                onCenterYChanged((rect.top + rect.bottom) / 2f)
+            }
+            .semantics { contentDescription = description }
+            .pointerInput(enabled, stepPx) {
+                if (!enabled) return@pointerInput
+                var accumulated = 0f
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        accumulated = 0f
+                        isDraggingDivider = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        accumulated += dragAmount
+                        val rowDelta = (accumulated / stepPx).toInt()
+                        if (rowDelta != 0) {
+                            val nextRows = (currentRows + rowDelta).coerceIn(
+                                LauncherLayout.MIN_PINNED_ROWS,
+                                LauncherLayout.MAX_PINNED_ROWS,
+                            )
+                            if (nextRows != currentRows) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnResizeRows(nextRows)
+                            }
+                            accumulated -= rowDelta * stepPx
+                        }
+                    },
+                    onDragEnd = { isDraggingDivider = false },
+                    onDragCancel = { isDraggingDivider = false },
+                )
+            }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(if (isDraggingDivider) 2.dp else 1.dp)
+                .clip(CircleShape)
+                .background(lineColor),
+        )
+        if (isDraggingDivider) {
+            val label = if (pinnedRows == 1) {
+                stringResource(R.string.pinned_row_single)
+            } else {
+                stringResource(R.string.pinned_rows_label, pinnedRows)
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .width(28.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(pillColor),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(if (isDraggingDivider) 2.dp else 1.dp)
+                .clip(CircleShape)
+                .background(lineColor),
         )
     }
 }

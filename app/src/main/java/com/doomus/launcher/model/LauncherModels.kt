@@ -50,9 +50,18 @@ sealed interface DesktopItem {
 
 @Serializable
 data class LauncherLayout(
+    val pinnedRows: Int = DEFAULT_PINNED_ROWS,
+    val pinnedSlots: List<Item?> = emptyList(),
+    val drawerGroups: List<Item.Group> = emptyList(),
     val panelItems: List<Item> = emptyList(),
     val desktopItems: List<DesktopItem> = emptyList(),
-)
+) {
+    companion object {
+        const val DEFAULT_PINNED_ROWS = 1
+        const val MIN_PINNED_ROWS = 1
+        const val MAX_PINNED_ROWS = 4
+    }
+}
 
 data class AppInfo(
     val key: ComponentKey,

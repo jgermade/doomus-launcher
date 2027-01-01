@@ -33,12 +33,8 @@ object PanelSnapPhysics {
      * [currentOffsetPx] with vertical velocity [velocityPxPerSec] (negative = up toward Open,
      * positive = down toward Closed).
      *
+     * When [hasHalfDetent] is false (pinnedRows == 1), only Open and Closed are considered.
      * Offsets satisfy: [openOffsetPx] <= [halfOffsetPx] <= [closedOffsetPx].
-     *
-     * Rules:
-     * - From Closed, pulling up > 28dp (showing 1..3 rows) and releasing without inertia settles at Half.
-     * - Releasing anywhere above Half (> 12dp above Half) opens directly to Open.
-     * - Releasing in motion respects swipe direction and inertia.
      */
     fun resolveTargetDetent(
         startDetent: PanelSnapDetent,
@@ -48,15 +44,26 @@ object PanelSnapPhysics {
         halfOffsetPx: Float,
         closedOffsetPx: Float,
         density: Float,
+        hasHalfDetent: Boolean = true,
     ): PanelSnapDetent {
         val safeDensity = density.coerceAtLeast(0.5f)
         val stationaryThreshold = STATIONARY_VELOCITY_DP_PER_SEC * safeDensity
         val fastFlickThreshold = FAST_FLICK_VELOCITY_DP_PER_SEC * safeDensity
+        val absVelocity = abs(velocityPxPerSec)
+
+        // Two-detent mode (pinnedRows == 1): smoothly choose strictly between Closed and Open.
+        if (!hasHalfDetent) {
+            if (absVelocity >= stationaryThreshold) {
+                return if (velocityPxPerSec < 0f) PanelSnapDetent.Open else PanelSnapDetent.Closed
+            }
+            val mid = (openOffsetPx + closedOffsetPx) / 2f
+            return if (currentOffsetPx <= mid) PanelSnapDetent.Open else PanelSnapDetent.Closed
+        }
+
         val dockPromotePx = DOCK_PROMOTE_TO_HALF_DP * safeDensity
         val promoteUpPx = HALF_PROMOTE_UP_DP * safeDensity
         val dismissDownPx = HALF_DISMISS_DOWN_DP * safeDensity
         val dockToHalfMid = (halfOffsetPx + closedOffsetPx) / 2f
-        val absVelocity = abs(velocityPxPerSec)
 
         // 1. Fast flick -> glide straight to Open or Closed without snagging on Half.
         if (absVelocity >= fastFlickThreshold) {
@@ -74,7 +81,7 @@ object PanelSnapPhysics {
                     else PanelSnapDetent.Open
                 }
 
-                // Starting from Closed (dock): pulling up past 28dp (showing 1..3 rows) settles at Half.
+                // Starting from Closed (dock): pulling up past 28dp (showing 1..pinnedRows) settles at Half.
                 startDetent == PanelSnapDetent.Closed -> {
                     if (currentOffsetPx < closedOffsetPx - dockPromotePx) {
                         PanelSnapDetent.Half
@@ -103,7 +110,6 @@ object PanelSnapPhysics {
             .coerceIn(openOffsetPx, closedOffsetPx)
 
         return if (velocityPxPerSec < 0f) {
-            // Moving upward toward Open:
             when {
                 startDetent == PanelSnapDetent.Half -> PanelSnapDetent.Open
                 currentOffsetPx < halfOffsetPx -> PanelSnapDetent.Open
@@ -111,7 +117,6 @@ object PanelSnapPhysics {
                 else -> PanelSnapDetent.Half
             }
         } else {
-            // Moving downward toward Closed:
             when {
                 startDetent == PanelSnapDetent.Half -> PanelSnapDetent.Closed
                 currentOffsetPx > halfOffsetPx -> PanelSnapDetent.Closed

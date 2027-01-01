@@ -218,6 +218,61 @@ fun PanelItemTile(
 }
 
 @Composable
+fun EmptyPinnedSlotTile(
+    isDragging: Boolean,
+    isDropTarget: Boolean,
+    showSubtleOutline: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isDropTarget -> MaterialTheme.colorScheme.primary
+            isDragging -> Color(0x44FFFFFF)
+            showSubtleOutline -> Color(0x1CFFFFFF)
+            else -> Color.Transparent
+        },
+        label = "emptySlotBorder",
+    )
+    val fillColor by animateColorAsState(
+        targetValue = when {
+            isDropTarget -> MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+            isDragging -> Color(0x12FFFFFF)
+            showSubtleOutline -> Color(0x08FFFFFF)
+            else -> Color.Transparent
+        },
+        label = "emptySlotFill",
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isDropTarget) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(fillColor)
+                .border(
+                    width = if (isDropTarget) 2.dp else 1.dp,
+                    color = borderColor,
+                    shape = RoundedCornerShape(16.dp),
+                ),
+        )
+        // Reserve identical label height so empty slots align perfectly with populated tiles.
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "",
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 fun FloatingDragPreview(
     item: Item,
     appsByKey: Map<ComponentKey, AppInfo>,
