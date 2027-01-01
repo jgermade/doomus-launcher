@@ -6,20 +6,20 @@ import org.junit.Test
 class PanelSnapPhysicsTest {
 
     // Typical phone layout (density = 3f): Open = 160px, Half = 560px, Closed = 860px
-    // dockToHalfMid = 710px, promoteUpPx = 36px, dismissDownPx = 84px
+    // dockPromotePx = 84px (closed - 84 = 776px), promoteUpPx = 36px, dismissDownPx = 84px
     private val open = 160f
     private val half = 560f
     private val closed = 860f
     private val density = 3f
 
     @Test
-    fun stationaryRelease_entersHalfOnlyBetweenDockAndHalf() {
-        // Dragged from Closed partway to Half (below midpoint 710) -> snaps back to Closed
+    fun stationaryReleaseFromDock_settlesAtHalfWhenShowingOneToThreeRows() {
+        // Barely moved (< 28dp from Closed) -> returns to Closed
         assertEquals(
             PanelSnapDetent.Closed,
             PanelSnapPhysics.resolveTargetDetent(
                 PanelSnapDetent.Closed,
-                currentOffsetPx = 760f,
+                currentOffsetPx = 810f,
                 velocityPxPerSec = 0f,
                 openOffsetPx = open,
                 halfOffsetPx = half,
@@ -28,12 +28,12 @@ class PanelSnapPhysicsTest {
             ),
         )
 
-        // Dragged from Closed into upper half between Dock and Half (560..710) -> settles at Half
+        // Pulled slightly up (> 28dp from Closed, showing ~1.5 rows) and stopped -> Half
         assertEquals(
             PanelSnapDetent.Half,
             PanelSnapPhysics.resolveTargetDetent(
                 PanelSnapDetent.Closed,
-                currentOffsetPx = 640f,
+                currentOffsetPx = 740f,
                 velocityPxPerSec = 0f,
                 openOffsetPx = open,
                 halfOffsetPx = half,
@@ -42,7 +42,21 @@ class PanelSnapPhysicsTest {
             ),
         )
 
-        // Dragged from Closed past Half -> opens directly to Open (does not snag on Half)
+        // Pulled up closer to Half (~2.5 rows) and stopped -> Half
+        assertEquals(
+            PanelSnapDetent.Half,
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 600f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
+        )
+
+        // Pulled past Half -> opens directly to Open
         assertEquals(
             PanelSnapDetent.Open,
             PanelSnapPhysics.resolveTargetDetent(
@@ -59,7 +73,7 @@ class PanelSnapPhysicsTest {
 
     @Test
     fun startingFromHalf_smallUpwardPullOpensAndDownwardPullCloses() {
-        // Nudged slightly up from Half (500px is 60px = 20dp above Half) and released stationary -> Open
+        // Nudged slightly up from Half (> 12dp above Half) and released stationary -> Open
         assertEquals(
             PanelSnapDetent.Open,
             PanelSnapPhysics.resolveTargetDetent(

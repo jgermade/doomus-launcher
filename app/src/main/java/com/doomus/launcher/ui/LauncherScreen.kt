@@ -817,9 +817,13 @@ fun LauncherScreen(
         ).coerceIn(0f, 1f)
 
         // Synchronously update window behind-blur radius on Android 12+ (API 31+) in lockstep with
-        // the overlay scrim. FLAG_BLUR_BEHIND is enabled permanently via values-v31/themes.xml so
-        // SurfaceFlinger keeps the blur layer active without dropping frames mid-gesture.
-        val targetWallpaperBlurPx = (64f * overlayProgress).roundToInt()
+        // the overlay scrim. Quantized in 4px steps (with exact 0 and 64 endpoints) so fast inertia
+        // flings never flood WindowManager IPC while remaining visually smooth.
+        val targetWallpaperBlurPx = when {
+            overlayProgress <= 0.01f -> 0
+            overlayProgress >= 0.99f -> 64
+            else -> ((64f * overlayProgress) / 4f).roundToInt() * 4
+        }
         var lastAppliedBlurPx by remember { mutableIntStateOf(-1) }
         val activity = context as? Activity
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activity != null) {
@@ -922,119 +926,118 @@ fun LauncherScreen(
             }
         }
 
-        // Layer 1: Multi-page Desktop workspace (behind the unified panel).
+        // Layer 1 + 2: Persistent background container holding a single never-unmounting vertical
+        // anchoredDraggable so fast inertia flings from either the desktop or the dimmed overlay
+        // never cancel mid-animation.
         val canPullDownNotifications by rememberUpdatedState(
             dragSession == null &&
                 uiState.openGroupRef == null &&
                 panelState.currentValue == PanelDetent.Closed &&
                 openProgress < 0.02f,
         )
-        DesktopWorkspace(
-            pagerState = pagerState,
-            pageCount = pageCount,
-            desktopItems = uiState.desktopItems,
-            desktopGrid = uiState.desktopGrid,
-            appsByKey = uiState.appsByKey,
-            iconCache = iconCache,
-            cacheVersion = cacheVersion,
-            dragSession = dragSession,
-            isPanelInteractive = openProgress > 0.1f,
-            onGridBoundsChanged = { desktopGridBounds = it },
-            onRemoveZoneBoundsChanged = { removeZoneBounds = it },
-            onAppClick = ::launchWithFeedback,
-            onGroupClick = controller::openDesktopGroup,
-            onStartDesktopDrag = { desktopIndex, item, widthCells, heightCells, pointerRoot ->
-                val (preview, full) = computeDesktopPreview(
-                    pointerRoot = pointerRoot,
-                    widthCells = widthCells,
-                    heightCells = heightCells,
-                    excludeIndex = desktopIndex,
-                )
-                dragSession = DragSession(
-                    item = item,
-                    origin = DragOrigin.Desktop(
-                        desktopIndex = desktopIndex,
-                        widthCells = widthCells,
-                        heightCells = heightCells,
-                    ),
-                    pointerRoot = pointerRoot,
-                    desktopPreviewPlacement = preview,
-                    desktopPageFull = full,
-                )
-            },
-            onDragMove = ::updateDragPointer,
-            onDragEnd = ::finishDrag,
-            onDragCancel = { dragSession = null },
+        val overlayAlpha = (0.56f * overlayProgress) + (if (showDesktopDropZone) 0.08f else 0f)
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(
-                    if (overlayProgress > 0.01f) {
-                        Modifier.blur(radius = 18.dp * overlayProgress)
-                    } else {
-                        Modifier
-                    },
-                )
-                .pointerInput(notificationPullDownPx) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (!canPullDownNotifications) return@awaitEachGesture
-                        val startPos = down.position
-                        var triggered = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            if (!canPullDownNotifications) break
-                            val dx = change.position.x - startPos.x
-                            val dy = change.position.y - startPos.y
-                            if (!triggered && NotificationShadeHelper.isPullDownGesture(dx, dy, notificationPullDownPx)) {
-                                triggered = true
-                                NotificationShadeHelper.expand(context)
-                            }
-                        }
-                    }
-                }
                 .anchoredDraggable(
                     state = panelState,
                     orientation = Orientation.Vertical,
                     enabled = dragSession == null && uiState.openGroupRef == null,
                     flingBehavior = flingBehavior,
-                )
-                .padding(
-                    top = statusBarTopDp,
-                    bottom = CLOSED_CONTENT_HEIGHT + navBarBottomDp,
                 ),
-        )
+        ) {
+            DesktopWorkspace(
+                pagerState = pagerState,
+                pageCount = pageCount,
+                desktopItems = uiState.desktopItems,
+                desktopGrid = uiState.desktopGrid,
+                appsByKey = uiState.appsByKey,
+                iconCache = iconCache,
+                cacheVersion = cacheVersion,
+                dragSession = dragSession,
+                isPanelInteractive = openProgress > 0.1f,
+                onGridBoundsChanged = { desktopGridBounds = it },
+                onRemoveZoneBoundsChanged = { removeZoneBounds = it },
+                onAppClick = ::launchWithFeedback,
+                onGroupClick = controller::openDesktopGroup,
+                onStartDesktopDrag = { desktopIndex, item, widthCells, heightCells, pointerRoot ->
+                    val (preview, full) = computeDesktopPreview(
+                        pointerRoot = pointerRoot,
+                        widthCells = widthCells,
+                        heightCells = heightCells,
+                        excludeIndex = desktopIndex,
+                    )
+                    dragSession = DragSession(
+                        item = item,
+                        origin = DragOrigin.Desktop(
+                            desktopIndex = desktopIndex,
+                            widthCells = widthCells,
+                            heightCells = heightCells,
+                        ),
+                        pointerRoot = pointerRoot,
+                        desktopPreviewPlacement = preview,
+                        desktopPageFull = full,
+                    )
+                },
+                onDragMove = ::updateDragPointer,
+                onDragEnd = ::finishDrag,
+                onDragCancel = { dragSession = null },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(radius = 18.dp * overlayProgress)
+                    .pointerInput(notificationPullDownPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (!canPullDownNotifications) return@awaitEachGesture
+                            val startPos = down.position
+                            var triggered = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                if (!canPullDownNotifications) break
+                                val dx = change.position.x - startPos.x
+                                val dy = change.position.y - startPos.y
+                                if (!triggered && NotificationShadeHelper.isPullDownGesture(dx, dy, notificationPullDownPx)) {
+                                    triggered = true
+                                    NotificationShadeHelper.expand(context)
+                                }
+                            }
+                        }
+                    }
+                    .padding(
+                        top = statusBarTopDp,
+                        bottom = CLOSED_CONTENT_HEIGHT + navBarBottomDp,
+                    ),
+            )
 
-        // Progressive dimmed overlay tied 1:1 to overlayProgress (in lockstep with wallpaper & desktop blur).
-        // Tapping the visible top space above the open drawer collapses it back to the dock;
-        // dragging vertically continues driving the panel smoothly.
-        val overlayAlpha = (0.56f * overlayProgress) + (if (showDesktopDropZone) 0.08f else 0f)
-        if (overlayAlpha > 0.01f) {
+            // Always-mounted visual scrim tied 1:1 to overlayProgress (never mounts/unmounts mid-fling).
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = overlayAlpha))
-                    .anchoredDraggable(
-                        state = panelState,
-                        orientation = Orientation.Vertical,
-                        enabled = dragSession == null && uiState.openGroupRef == null,
-                        flingBehavior = flingBehavior,
-                    )
-                    .then(
-                        if (dragSession == null && openProgress > 0.25f) {
-                            Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    scope.launch { panelState.animateTo(PanelDetent.Closed) }
-                                },
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .background(Color.Black.copy(alpha = overlayAlpha)),
             )
+
+            // Tap-to-close hit target only in the visible top area when settled open/half.
+            if (dragSession == null &&
+                uiState.openGroupRef == null &&
+                panelState.currentValue != PanelDetent.Closed &&
+                !panelState.isAnimationRunning &&
+                openProgress > 0.25f
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
+                            },
+                        ),
+                )
+            }
         }
 
         // Plain-text "Move to Desktop" cue floating on the dimmed overlay directly above the panel.

@@ -19,6 +19,9 @@ object PanelSnapPhysics {
     /** Effective inertia time constant used to project natural deceleration distance. */
     const val INERTIA_PROJECTION_SECONDS = 0.16f
 
+    /** Minimal upward displacement above Closed (dock) to settle in Half when released stationary. */
+    const val DOCK_PROMOTE_TO_HALF_DP = 28f
+
     /** Minimal upward displacement above Half required to promote Half -> Open on stationary release. */
     const val HALF_PROMOTE_UP_DP = 12f
 
@@ -33,8 +36,8 @@ object PanelSnapPhysics {
      * Offsets satisfy: [openOffsetPx] <= [halfOffsetPx] <= [closedOffsetPx].
      *
      * Rules:
-     * - Half is only chosen when releasing in the zone between Dock (Closed) and Half.
-     * - Releasing anywhere above Half (e.g. nudging slightly up from Half) opens to Open.
+     * - From Closed, pulling up > 28dp (showing 1..3 rows) and releasing without inertia settles at Half.
+     * - Releasing anywhere above Half (> 12dp above Half) opens directly to Open.
      * - Releasing in motion respects swipe direction and inertia.
      */
     fun resolveTargetDetent(
@@ -49,6 +52,7 @@ object PanelSnapPhysics {
         val safeDensity = density.coerceAtLeast(0.5f)
         val stationaryThreshold = STATIONARY_VELOCITY_DP_PER_SEC * safeDensity
         val fastFlickThreshold = FAST_FLICK_VELOCITY_DP_PER_SEC * safeDensity
+        val dockPromotePx = DOCK_PROMOTE_TO_HALF_DP * safeDensity
         val promoteUpPx = HALF_PROMOTE_UP_DP * safeDensity
         val dismissDownPx = HALF_DISMISS_DOWN_DP * safeDensity
         val dockToHalfMid = (halfOffsetPx + closedOffsetPx) / 2f
@@ -59,23 +63,37 @@ object PanelSnapPhysics {
             return if (velocityPxPerSec < 0f) PanelSnapDetent.Open else PanelSnapDetent.Closed
         }
 
-        // 2. Stationary release -> purely by position, with Half only in [half .. dockToHalfMid].
+        // 2. Stationary release -> purely by position.
         if (absVelocity < stationaryThreshold) {
             return when {
                 // Pulled above Half -> always Open (except tiny jitter if already resting at Half).
                 currentOffsetPx < halfOffsetPx - promoteUpPx -> PanelSnapDetent.Open
 
-                // Very close to Half: keep Half unless starting from Open (stay Open above Half).
                 currentOffsetPx < halfOffsetPx -> {
                     if (startDetent == PanelSnapDetent.Half) PanelSnapDetent.Half
                     else PanelSnapDetent.Open
                 }
 
-                // Between Half and Closed:
-                startDetent == PanelSnapDetent.Half && currentOffsetPx > halfOffsetPx + dismissDownPx ->
-                    PanelSnapDetent.Closed
+                // Starting from Closed (dock): pulling up past 28dp (showing 1..3 rows) settles at Half.
+                startDetent == PanelSnapDetent.Closed -> {
+                    if (currentOffsetPx < closedOffsetPx - dockPromotePx) {
+                        PanelSnapDetent.Half
+                    } else {
+                        PanelSnapDetent.Closed
+                    }
+                }
 
-                currentOffsetPx <= dockToHalfMid -> PanelSnapDetent.Half
+                // Starting from Half: pulling down > 28dp closes to Dock.
+                startDetent == PanelSnapDetent.Half -> {
+                    if (currentOffsetPx > halfOffsetPx + dismissDownPx) {
+                        PanelSnapDetent.Closed
+                    } else {
+                        PanelSnapDetent.Half
+                    }
+                }
+
+                // Starting from Open and dragged down into [half .. closed]:
+                currentOffsetPx < closedOffsetPx - dockPromotePx -> PanelSnapDetent.Half
                 else -> PanelSnapDetent.Closed
             }
         }
