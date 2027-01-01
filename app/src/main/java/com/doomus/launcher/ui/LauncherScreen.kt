@@ -1146,13 +1146,6 @@ fun LauncherScreen(
         } else {
             1f
         }
-        // Ramps 0f -> 1f progressively from Closed (dock) to Half (or over first 220dp when 1-row dock).
-        val overlayRampDistancePx = if (enableHalfDetent) {
-            (closedOffsetPx - halfOffsetPx).coerceAtLeast(1f)
-        } else {
-            minOf(with(density) { 220.dp.toPx() }, (closedOffsetPx - openOffsetPx).coerceAtLeast(1f))
-        }
-        val halfProgress = ((closedOffsetPx - currentOffset) / overlayRampDistancePx).coerceIn(0f, 1f)
 
         val isPanelOpen = panelState.targetValue == PanelDetent.Open || openProgress > 0.7f
 
@@ -1175,9 +1168,10 @@ fun LauncherScreen(
             (openProgress > 0.15f) &&
             (uiState.openGroupRef == null || dragSession?.hideOriginGroupVisual == true)
 
-        // Single unified progress driving dark scrim, desktop icon blur, and wallpaper blur in 1:1 sync.
+        // Single unified progress driving dark scrim, desktop icon blur, and wallpaper blur in 1:1
+        // sync, ramping from 0% at Closed (dock) to 100% at Open.
         val overlayProgress = maxOf(
-            halfProgress,
+            openProgress,
             if (showDesktopDropZone) 1f else 0f,
         ).coerceIn(0f, 1f)
 
