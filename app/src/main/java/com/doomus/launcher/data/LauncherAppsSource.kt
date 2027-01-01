@@ -1,0 +1,128 @@
+package com.doomus.launcher.data
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.os.UserHandle
+import android.os.UserManager
+import com.doomus.launcher.model.AppInfo
+import com.doomus.launcher.model.ComponentKey
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+
+class LauncherAppsSource(
+    private val context: Context,
+) : AppSource {
+
+    private val launcherApps: LauncherApps =
+        context.getSystemService(LauncherApps::class.java)
+    private val userManager: UserManager =
+        context.getSystemService(UserManager::class.java)
+    private val selfPackageName: String = context.packageName
+
+    override fun loadAllApps(): List<AppInfo> {
+        val result = mutableListOf<AppInfo>()
+        for (profile in launcherApps.profiles) {
+            val serial = userManager.getSerialNumberForUser(profile)
+            val activities = launcherApps.getActivityList(null, profile)
+            for (activity in activities) {
+                if (activity.componentName.packageName == selfPackageName) continue
+                result += activity.toAppInfo(serial)
+            }
+        }
+        return result
+    }
+
+    override fun loadAppsForPackage(packageName: String, userSerial: Long): List<AppInfo> {
+        if (packageName == selfPackageName) return emptyList()
+        val profile = userManager.getUserForSerialNumber(userSerial) ?: return emptyList()
+        return launcherApps.getActivityList(packageName, profile)
+            .map { it.toAppInfo(userSerial) }
+    }
+
+    override fun launchApp(key: ComponentKey): Boolean {
+        val profile = userManager.getUserForSerialNumber(key.userSerial) ?: return false
+        return try {
+            launcherApps.startMainActivity(
+                key.toComponentName(),
+                profile,
+                null,
+                null,
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    override fun observePackageChanges(): Flow<PackageChangeEvent> = callbackFlow {
+        val callback = object : LauncherApps.Callback() {
+            override fun onPackageRemoved(packageName: String, user: UserHandle) {
+                trySend(
+                    PackageChangeEvent.Removed(
+                        packageName = packageName,
+                        userSerial = userManager.getSerialNumberForUser(user),
+                    ),
+                )
+            }
+
+            override fun onPackageAdded(packageName: String, user: UserHandle) {
+                trySend(
+                    PackageChangeEvent.Added(
+                        packageName = packageName,
+                        userSerial = userManager.getSerialNumberForUser(user),
+                    ),
+                )
+            }
+
+            override fun onPackageChanged(packageName: String, user: UserHandle) {
+                trySend(
+                    PackageChangeEvent.Changed(
+                        packageName = packageName,
+                        userSerial = userManager.getSerialNumberForUser(user),
+                    ),
+                )
+            }
+
+            override fun onPackagesAvailable(
+                packageNames: Array<out String>,
+                user: UserHandle,
+                replacing: Boolean,
+            ) {
+                trySend(
+                    PackageChangeEvent.PackagesAvailable(
+                        packageNames = packageNames.toList(),
+                        userSerial = userManager.getSerialNumberForUser(user),
+                    ),
+                )
+            }
+
+            override fun onPackagesUnavailable(
+                packageNames: Array<out String>,
+                user: UserHandle,
+                replacing: Boolean,
+            ) {
+                trySend(
+                    PackageChangeEvent.PackagesUnavailable(
+                        packageNames = packageNames.toList(),
+                        userSerial = userManager.getSerialNumberForUser(user),
+                    ),
+                )
+            }
+        }
+
+        launcherApps.registerCallback(callback)
+        awaitClose {
+            launcherApps.unregisterCallback(callback)
+        }
+    }
+
+    private fun LauncherActivityInfo.toAppInfo(userSerial: Long): AppInfo = AppInfo(
+        key = componentName.toComponentKey(userSerial),
+        label = label.toString().ifBlank { componentName.packageName },
+    )
+}

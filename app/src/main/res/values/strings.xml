@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Doomus</string>
+    <string name="no_apps_found">No launchable apps found</string>
+    <string name="launch_error">Unable to launch %1$s</string>
+</resources>

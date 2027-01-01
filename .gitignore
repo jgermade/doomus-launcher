@@ -1,0 +1,25 @@
+# Scratch space (AGENTS.md)
+.tmp/
+
+# Gradle
+.gradle/
+build/
+app/build/
+**/build/
+
+# Android / Local SDK config
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+
+# Signing & secrets
+*.jks
+*.keystore
+*.env
+.env*
