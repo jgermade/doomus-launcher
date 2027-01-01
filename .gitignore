@@ -19,7 +19,9 @@ local.properties
 .DS_Store
 
 # Signing & secrets
+keystore.properties
 *.jks
 *.keystore
+*.p12
 *.env
 .env*

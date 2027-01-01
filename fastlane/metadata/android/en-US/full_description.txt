@@ -1,0 +1,10 @@
+Doomus Launcher is a clean, privacy-focused Android home screen launcher built from scratch with Kotlin and Jetpack Compose.
+
+Key features:
+- Unified dock and app drawer with a smooth closed, intermediate (pinned rows), and open panel.
+- Resizable pinned zone above a hold-to-charge horizontal divider, keeping favorite apps in manual order separate from the alphabetical drawer.
+- Drag-only grouping: hover over an app to create a group, drop inside to organize, or drag apps out to dissolve a group seamlessly.
+- Multi-page desktop grid with drawer-matched cells, drag-to-desktop transition, and full AppWidget support including built-in minimal Clock and Calendar widgets.
+- Custom colors with an HSV/Hex color picker for drawer, overlay, accent, and widgets, plus icon pack support and per-app icon customization.
+- Work profile toggle, instant app search, and portable JSON backup & restore.
+- 100% offline with zero tracking or ads.

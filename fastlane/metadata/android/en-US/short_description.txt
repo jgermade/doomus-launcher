@@ -1,0 +1,1 @@
+Minimal Android launcher unifying dock, drawer, drag-to-group, and widgets.
