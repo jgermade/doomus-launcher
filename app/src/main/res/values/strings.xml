@@ -94,6 +94,11 @@
     <string name="appearance_overlay_text">Overlay text</string>
     <string name="appearance_widget_bg">Widget background</string>
     <string name="appearance_widget_text">Widget text</string>
+    <string name="color_picker_description">Pick custom color</string>
+    <string name="color_picker_opacity">Opacity</string>
+    <string name="color_picker_hex">HEX</string>
+    <string name="color_picker_cancel">Cancel</string>
+    <string name="color_picker_apply">Apply</string>
     <string name="appearance_group_transparency">Transparency &amp; blur</string>
     <string name="appearance_drawer_transparency">Drawer transparency</string>
     <string name="appearance_overlay_darkness">Overlay opacity</string>

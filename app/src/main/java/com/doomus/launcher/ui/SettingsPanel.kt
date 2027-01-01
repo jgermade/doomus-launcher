@@ -42,10 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.util.lerp
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +60,10 @@ import com.doomus.launcher.data.IconPackManager
 import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.GeneralSettings
 import com.doomus.launcher.ui.theme.LocalDoomusColors
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class SettingsSection {
     General,
@@ -451,6 +456,7 @@ fun SettingsPanel(
                                 label = stringResource(R.string.appearance_widget_bg),
                                 presets = AppearanceSettings.WIDGET_BG_COLOR_PRESETS,
                                 selectedColor = appearance.widgetBgColor,
+                                allowAlpha = true,
                                 onSelectColor = { color ->
                                     onUpdateAppearance { it.withWidgetBgColor(color) }
                                 },
@@ -819,8 +825,24 @@ private fun ColorSwatchRow(
     label: String,
     presets: List<Long>,
     selectedColor: Long,
+    allowAlpha: Boolean = false,
     onSelectColor: (Long) -> Unit,
 ) {
+    var showPicker by remember { mutableStateOf(false) }
+    val isCustomSelected = selectedColor !in presets
+    val pickerDescription = stringResource(R.string.color_picker_description)
+    val rainbowColors = remember {
+        listOf(
+            Color(0xFFFF4D4D),
+            Color(0xFFFFC145),
+            Color(0xFF4ADE80),
+            Color(0xFF38BDF8),
+            Color(0xFFA78BFA),
+            Color(0xFFF472B6),
+            Color(0xFFFF4D4D),
+        )
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = label,
@@ -868,12 +890,63 @@ private fun ColorSwatchRow(
                     }
                 }
             }
+
+            // Custom Color Picker rainbow wheel swatch
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .border(
+                        width = if (isCustomSelected) 2.5.dp else 1.dp,
+                        color = if (isCustomSelected) MaterialTheme.colorScheme.primary
+                        else doomusColors.swatchUnselectedBorder,
+                        shape = CircleShape,
+                    )
+                    .padding(3.dp)
+                    .clip(CircleShape)
+                    .clickable { showPicker = true }
+                    .semantics { contentDescription = pickerDescription },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(brush = Brush.sweepGradient(rainbowColors))
+                    if (isCustomSelected) {
+                        drawCircle(
+                            color = Color(selectedColor),
+                            radius = size.minDimension * 0.30f,
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = size.minDimension * 0.30f,
+                            style = Stroke(width = 1.5.dp.toPx()),
+                        )
+                    } else {
+                        drawCircle(
+                            color = doomusColors.popupBg,
+                            radius = size.minDimension * 0.22f,
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showPicker) {
+        ColorPickerDialog(
+            title = label,
+            initialColor = selectedColor,
+            allowAlpha = allowAlpha,
+            onDismiss = { showPicker = false },
+            onConfirm = { picked ->
+                showPicker = false
+                onSelectColor(picked)
+            },
+        )
     }
 }
 
 @Composable
-fun HamburgerMenuIcon(
+fun SettingsGearIcon(
     isSettingsOpen: Boolean,
     color: Color,
     modifier: Modifier = Modifier,
@@ -881,37 +954,77 @@ fun HamburgerMenuIcon(
     val progress by animateFloatAsState(
         targetValue = if (isSettingsOpen) 1f else 0f,
         animationSpec = spring(stiffness = 420f),
-        label = "hamburgerBackMorph",
+        label = "gearBackMorph",
     )
     Canvas(modifier = modifier) {
-        val strokeWidth = size.minDimension * 0.11f
-        val w = size.width
-        val h = size.height
+        val gearAlpha = (1f - progress * 1.4f).coerceIn(0f, 1f)
+        val arrowAlpha = ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val minDim = size.minDimension
 
-        // Top bar -> upper arrow wing
-        drawLine(
-            color = color,
-            start = Offset(w * lerp(0.16f, 0.22f, progress), h * lerp(0.26f, 0.50f, progress)),
-            end = Offset(w * lerp(0.84f, 0.48f, progress), h * lerp(0.26f, 0.24f, progress)),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Round,
-        )
-        // Middle bar -> arrow shaft
-        drawLine(
-            color = color,
-            start = Offset(w * lerp(0.16f, 0.22f, progress), h * 0.50f),
-            end = Offset(w * lerp(0.84f, 0.78f, progress), h * 0.50f),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Round,
-        )
-        // Bottom bar -> lower arrow wing
-        drawLine(
-            color = color,
-            start = Offset(w * lerp(0.16f, 0.22f, progress), h * lerp(0.74f, 0.50f, progress)),
-            end = Offset(w * lerp(0.84f, 0.48f, progress), h * lerp(0.74f, 0.76f, progress)),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Round,
-        )
+        if (gearAlpha > 0.01f) {
+            val gearColor = color.copy(alpha = color.alpha * gearAlpha)
+            val strokeWidth = minDim * 0.105f
+            val bodyRadius = minDim * 0.27f
+            val toothInner = minDim * 0.33f
+            val toothOuter = minDim * 0.44f
+            val innerHoleRadius = minDim * 0.11f
+
+            rotate(degrees = progress * 50f, pivot = Offset(cx, cy)) {
+                drawCircle(
+                    color = gearColor,
+                    radius = bodyRadius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = strokeWidth),
+                )
+                drawCircle(
+                    color = gearColor,
+                    radius = innerHoleRadius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = strokeWidth * 0.85f),
+                )
+                for (i in 0 until 8) {
+                    val angle = i * (PI / 4.0)
+                    val dx = cos(angle).toFloat()
+                    val dy = sin(angle).toFloat()
+                    drawLine(
+                        color = gearColor,
+                        start = Offset(cx + dx * toothInner, cy + dy * toothInner),
+                        end = Offset(cx + dx * toothOuter, cy + dy * toothOuter),
+                        strokeWidth = strokeWidth * 1.15f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+
+        if (arrowAlpha > 0.01f) {
+            val arrowColor = color.copy(alpha = color.alpha * arrowAlpha)
+            val strokeWidth = minDim * 0.115f
+            val midY = size.height * 0.50f
+            drawLine(
+                color = arrowColor,
+                start = Offset(size.width * 0.78f, midY),
+                end = Offset(size.width * 0.22f, midY),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = arrowColor,
+                start = Offset(size.width * 0.48f, size.height * 0.24f),
+                end = Offset(size.width * 0.22f, midY),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = arrowColor,
+                start = Offset(size.width * 0.48f, size.height * 0.76f),
+                end = Offset(size.width * 0.22f, midY),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 

@@ -168,75 +168,49 @@ data class AppearanceSettings(
         }
 
         val ACCENT_COLOR_PRESETS: List<Long> = listOf(
+            // 2 deep / dark accents
+            0xFF2563EBL, // Deep Royal Blue
+            0xFF0F766EL, // Deep Teal
+            // 2 bright / light accents
             0xFF58A6FFL, // Sky Blue (default)
-            0xFF2563EBL, // Royal Blue
-            0xFF38BDF8L, // Cyan
-            0xFF34D399L, // Emerald
-            0xFFA78BFAL, // Violet
-            0xFFF472B6L, // Rose
-            0xFFFB923CL, // Amber
-            0xFFF87171L, // Coral Red
-            0xFFFACC15L, // Gold
-            0xFFE2E8F0L, // Silver White
-            0xFF334155L, // Deep Slate
+            0xFF34D399L, // Bright Emerald
         )
 
         val PANEL_COLOR_PRESETS: List<Long> = listOf(
-            // Dark surfaces
+            // 2 dark
             0xFF14171FL, // Midnight (default)
             0xFF000000L, // Pure Black
-            0xFF1E2430L, // Slate Blue
-            0xFF0E1A2BL, // Deep Navy
-            0xFF12211BL, // Deep Forest
-            0xFF211526L, // Deep Plum
-            0xFF221E1CL, // Warm Charcoal
-            // Light surfaces
+            // 2 light
             0xFFF4F6FAL, // Frost White
             0xFFFFFFFFL, // Pure White
-            0xFFE8EEF7L, // Ice Blue
-            0xFFF6F1E9L, // Warm Sand
-            0xFFEBF5EFL, // Mint Mist
-            0xFFF3ECF8L, // Soft Lavender
-            0xFFE5E9F0L, // Cool Silver
         )
 
         val OVERLAY_COLOR_PRESETS: List<Long> = listOf(
-            // Dark overlays
+            // 2 dark
             0xFF000000L, // Pure Black (default)
             0xFF101522L, // Midnight Blue
-            0xFF0A1628L, // Deep Navy
-            0xFF1C1C1EL, // Charcoal
-            0xFF1F1815L, // Warm Dark
-            0xFF1A1424L, // Dark Plum
-            // Light overlays
+            // 2 light
             0xFFF0F4FAL, // Daylight Frost
-            0xFFFFFFFFL, // Pure White Frost
-            0xFFE4ECF7L, // Sky Frost
-            0xFFF5EFE6L, // Warm Frost
-            0xFFEAF3EDL, // Mint Frost
+            0xFFFFFFFFL, // Pure White
         )
 
         val WIDGET_BG_COLOR_PRESETS: List<Long> = listOf(
             TRANSPARENT_COLOR, // Transparent
+            // 2 dark
             0xCC161B24L, // Frosted Dark (default)
             0xCC000000L, // Translucent Black
-            0xCC0E1A2BL, // Frosted Navy
-            0xFF14171FL, // Solid Midnight
+            // 2 light
             0xE6F4F6FAL, // Frosted White
             0xF5FFFFFFL, // Pure White
-            0xE6E4ECF7L, // Frosted Ice Blue
-            0xE6F6F1E9L, // Frosted Warm Sand
         )
 
         val TEXT_COLOR_PRESETS: List<Long> = listOf(
-            0xFFE6EDF3L, // Soft White (default drawer)
-            0xFFFFFFFFL, // Pure White
-            0xFFB3BDC9L, // Muted Silver
-            0xFFF5EFE6L, // Warm Cream
-            0xFF141821L, // Deep Charcoal
+            // 2 dark
             0xFF000000L, // Pure Black
-            0xFF334155L, // Slate Gray
-            0xFF0F2544L, // Deep Navy
+            0xFF141821L, // Deep Charcoal
+            // 2 light
+            0xFFE6EDF3L, // Soft White (default)
+            0xFFFFFFFFL, // Pure White
         )
     }
 }

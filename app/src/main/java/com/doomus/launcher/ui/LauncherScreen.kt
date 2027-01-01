@@ -1914,7 +1914,7 @@ fun LauncherScreen(
                             isSettingsOpen = !isSettingsOpen
                         },
                     ) {
-                        HamburgerMenuIcon(
+                        SettingsGearIcon(
                             isSettingsOpen = isSettingsOpen,
                             color = overlayTextColor,
                             modifier = Modifier.size(20.dp),
