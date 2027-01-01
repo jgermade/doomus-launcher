@@ -1477,18 +1477,31 @@ fun LauncherScreen(
                 if (targetWallpaperBlurPx != lastAppliedBlurPx) {
                     lastAppliedBlurPx = targetWallpaperBlurPx
                     val window = activity.window
-                    val attrs = window.attributes
-                    attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                    attrs.blurBehindRadius = targetWallpaperBlurPx
-                    window.attributes = attrs
+                    // Copy into a fresh LayoutParams instance so Window.setAttributes() sees the
+                    // BLUR_BEHIND_RADIUS_CHANGED diff instead of comparing against itself.
+                    val lp = WindowManager.LayoutParams().apply {
+                        copyFrom(window.attributes)
+                        blurBehindRadius = targetWallpaperBlurPx
+                        flags = if (targetWallpaperBlurPx > 0) {
+                            flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                        } else {
+                            flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                        }
+                    }
+                    window.attributes = lp
+                    window.setBackgroundBlurRadius(targetWallpaperBlurPx)
                 }
             }
             DisposableEffect(activity) {
                 onDispose {
                     val window = activity.window
-                    val attrs = window.attributes
-                    attrs.blurBehindRadius = 0
-                    window.attributes = attrs
+                    val lp = WindowManager.LayoutParams().apply {
+                        copyFrom(window.attributes)
+                        blurBehindRadius = 0
+                        flags = flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                    }
+                    window.attributes = lp
+                    window.setBackgroundBlurRadius(0)
                 }
             }
         }
