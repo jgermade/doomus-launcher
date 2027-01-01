@@ -125,4 +125,21 @@ object PanelSnapPhysics {
             }
         }
     }
+
+    /**
+     * Returns true if [offsetPx] is already settled at any valid anchor within [tolerancePx].
+     */
+    fun isRestingAtAnchor(
+        offsetPx: Float,
+        openOffsetPx: Float,
+        halfOffsetPx: Float,
+        closedOffsetPx: Float,
+        hasHalfDetent: Boolean,
+        tolerancePx: Float = 0.5f,
+    ): Boolean {
+        if (abs(offsetPx - openOffsetPx) <= tolerancePx) return true
+        if (abs(offsetPx - closedOffsetPx) <= tolerancePx) return true
+        if (hasHalfDetent && abs(offsetPx - halfOffsetPx) <= tolerancePx) return true
+        return false
+    }
 }

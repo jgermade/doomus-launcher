@@ -1,6 +1,8 @@
 package com.doomus.launcher.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PanelSnapPhysicsTest {
@@ -218,5 +220,17 @@ class PanelSnapPhysicsTest {
                 hasHalfDetent = false,
             ),
         )
+    }
+
+    @Test
+    fun isRestingAtAnchor_detectsMidAnchorOffsetsForPostFlingSafeguard() {
+        assertTrue(PanelSnapPhysics.isRestingAtAnchor(open, open, half, closed, hasHalfDetent = true))
+        assertTrue(PanelSnapPhysics.isRestingAtAnchor(half, open, half, closed, hasHalfDetent = true))
+        assertTrue(PanelSnapPhysics.isRestingAtAnchor(closed, open, half, closed, hasHalfDetent = true))
+
+        // Mid-offset stranded below Open -> not resting at any anchor
+        assertFalse(PanelSnapPhysics.isRestingAtAnchor(open + 32f, open, half, closed, hasHalfDetent = true))
+        // Half offset is NOT a valid anchor when hasHalfDetent is false
+        assertFalse(PanelSnapPhysics.isRestingAtAnchor(half, open, half, closed, hasHalfDetent = false))
     }
 }

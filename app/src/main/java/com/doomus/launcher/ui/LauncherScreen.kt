@@ -1201,7 +1201,9 @@ fun LauncherScreen(
             widgetListState,
             settingsListState,
             openOffsetPx,
+            halfOffsetPx,
             closedOffsetPx,
+            enableHalfDetent,
         ) {
             fun isInnerScrollAtTop(): Boolean = when {
                 currentSettingsOpen ->
@@ -1215,9 +1217,39 @@ fun LauncherScreen(
                         gridState.firstVisibleItemScrollOffset == 0
             }
 
+            suspend fun settlePanelToDetent(offset: Float, velocityY: Float) {
+                val targetDetent = resolveDetentForRelease(offset, velocityY)
+                val targetOffset = panelState.anchors.positionOf(targetDetent)
+                if (!targetOffset.isNaN()) {
+                    val movingTowardTarget = (targetOffset - offset) * velocityY > 0f
+                    val effectiveVelocity = if (movingTowardTarget) {
+                        velocityY.coerceIn(-4500f, 4500f)
+                    } else {
+                        0f
+                    }
+                    panelState.anchoredDrag(targetDetent) { anchorsForDrag, latestTarget ->
+                        val dest = anchorsForDrag.positionOf(latestTarget)
+                        if (!dest.isNaN()) {
+                            animate(
+                                initialValue = panelState.offset.takeIf { !it.isNaN() } ?: offset,
+                                targetValue = dest,
+                                initialVelocity = effectiveVelocity,
+                                animationSpec = panelSnapSpec,
+                            ) { value, velocity ->
+                                dragTo(value, velocity)
+                            }
+                        }
+                    }
+                }
+            }
+
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (dragSession != null) return Offset.Zero
+                    // Only direct finger drags may pull the panel; residual list fling inertia
+                    // (NestedScrollSource.SideEffect) stops cleanly at the top of the list.
+                    if (dragSession != null || source != NestedScrollSource.UserInput) {
+                        return Offset.Zero
+                    }
                     val deltaY = available.y
                     val offset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
                     val listAtTop = isInnerScrollAtTop()
@@ -1240,7 +1272,9 @@ fun LauncherScreen(
                     available: Offset,
                     source: NestedScrollSource,
                 ): Offset {
-                    if (dragSession != null) return Offset.Zero
+                    if (dragSession != null || source != NestedScrollSource.UserInput) {
+                        return Offset.Zero
+                    }
                     if (available.y > 0f) {
                         val delta = panelState.dispatchRawDelta(available.y)
                         return Offset(0f, delta)
@@ -1252,37 +1286,40 @@ fun LauncherScreen(
                     if (dragSession != null) return Velocity.Zero
                     val offset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
                     val listAtTop = isInnerScrollAtTop()
-                    val panelMovedBetweenAnchors =
-                        offset > openOffsetPx + 0.5f && offset < closedOffsetPx - 0.5f
+                    val panelMovedBetweenAnchors = !PanelSnapPhysics.isRestingAtAnchor(
+                        offsetPx = offset,
+                        openOffsetPx = openOffsetPx,
+                        halfOffsetPx = halfOffsetPx,
+                        closedOffsetPx = closedOffsetPx,
+                        hasHalfDetent = enableHalfDetent,
+                    )
                     val shouldSettlePanel =
                         panelMovedBetweenAnchors ||
                             (available.y < 0f && offset > openOffsetPx + 0.5f) ||
                             (available.y > 0f && listAtTop && offset < closedOffsetPx - 0.5f)
 
                     if (shouldSettlePanel) {
-                        val targetDetent = resolveDetentForRelease(offset, available.y)
-                        val targetOffset = panelState.anchors.positionOf(targetDetent)
-                        if (!targetOffset.isNaN()) {
-                            val movingTowardTarget = (targetOffset - offset) * available.y > 0f
-                            val effectiveVelocity = if (movingTowardTarget) {
-                                available.y.coerceIn(-4500f, 4500f)
-                            } else {
-                                0f
-                            }
-                            panelState.anchoredDrag(targetDetent) { anchorsForDrag, latestTarget ->
-                                val dest = anchorsForDrag.positionOf(latestTarget)
-                                if (!dest.isNaN()) {
-                                    animate(
-                                        initialValue = panelState.offset.takeIf { !it.isNaN() } ?: offset,
-                                        targetValue = dest,
-                                        initialVelocity = effectiveVelocity,
-                                        animationSpec = panelSnapSpec,
-                                    ) { value, velocity ->
-                                        dragTo(value, velocity)
-                                    }
-                                }
-                            }
-                        }
+                        settlePanelToDetent(offset, available.y)
+                        return available
+                    }
+                    return Velocity.Zero
+                }
+
+                override suspend fun onPostFling(
+                    consumed: Velocity,
+                    available: Velocity,
+                ): Velocity {
+                    if (dragSession != null) return Velocity.Zero
+                    val offset = panelState.offset.takeIf { !it.isNaN() } ?: return Velocity.Zero
+                    val settled = PanelSnapPhysics.isRestingAtAnchor(
+                        offsetPx = offset,
+                        openOffsetPx = openOffsetPx,
+                        halfOffsetPx = halfOffsetPx,
+                        closedOffsetPx = closedOffsetPx,
+                        hasHalfDetent = enableHalfDetent,
+                    )
+                    if (!settled) {
+                        settlePanelToDetent(offset, available.y)
                         return available
                     }
                     return Velocity.Zero
