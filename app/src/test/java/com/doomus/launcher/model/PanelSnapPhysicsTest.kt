@@ -6,65 +6,158 @@ import org.junit.Test
 class PanelSnapPhysicsTest {
 
     // Typical phone layout (density = 3f): Open = 160px, Half = 560px, Closed = 860px
+    // dockToHalfMid = 710px, promoteUpPx = 36px, dismissDownPx = 84px
     private val open = 160f
     private val half = 560f
     private val closed = 860f
     private val density = 3f
 
     @Test
-    fun stationaryRelease_snapsStrictlyToClosestDetent() {
-        // Near closed with zero/tiny velocity -> Closed
+    fun stationaryRelease_entersHalfOnlyBetweenDockAndHalf() {
+        // Dragged from Closed partway to Half (below midpoint 710) -> snaps back to Closed
         assertEquals(
             PanelSnapDetent.Closed,
-            PanelSnapPhysics.resolveTargetDetent(760f, -200f, open, half, closed, density),
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 760f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
         )
-        // Near half with zero/tiny velocity -> Half
+
+        // Dragged from Closed into upper half between Dock and Half (560..710) -> settles at Half
         assertEquals(
             PanelSnapDetent.Half,
-            PanelSnapPhysics.resolveTargetDetent(590f, 300f, open, half, closed, density),
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 640f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
         )
-        // Near open with zero/tiny velocity -> Open
+
+        // Dragged from Closed past Half -> opens directly to Open (does not snag on Half)
         assertEquals(
             PanelSnapDetent.Open,
-            PanelSnapPhysics.resolveTargetDetent(260f, 150f, open, half, closed, density),
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 500f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
         )
     }
 
     @Test
-    fun moderateSwipeInMotion_stepsSmoothlyToNextDetentInSwipeDirection() {
-        // Moderate upward swipe starting below Half -> settles at Half
-        assertEquals(
-            PanelSnapDetent.Half,
-            PanelSnapPhysics.resolveTargetDetent(780f, -1800f, open, half, closed, density),
-        )
-        // Moderate upward swipe already at/above Half -> advances to Open
+    fun startingFromHalf_smallUpwardPullOpensAndDownwardPullCloses() {
+        // Nudged slightly up from Half (500px is 60px = 20dp above Half) and released stationary -> Open
         assertEquals(
             PanelSnapDetent.Open,
-            PanelSnapPhysics.resolveTargetDetent(540f, -1800f, open, half, closed, density),
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Half,
+                currentOffsetPx = 500f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
         )
-        // Moderate downward swipe starting above Half -> settles at Half
-        assertEquals(
-            PanelSnapDetent.Half,
-            PanelSnapPhysics.resolveTargetDetent(220f, 1800f, open, half, closed, density),
-        )
-        // Moderate downward swipe at/below Half -> settles at Closed
+
+        // Pulled down below Half (> 28dp) and released stationary -> Closed
         assertEquals(
             PanelSnapDetent.Closed,
-            PanelSnapPhysics.resolveTargetDetent(580f, 1800f, open, half, closed, density),
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Half,
+                currentOffsetPx = 660f,
+                velocityPxPerSec = 0f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
         )
     }
 
     @Test
-    fun fastFlick_glidesDirectlyToFarEndWithoutSnaggingOnHalf() {
-        // Fast upward flick from near Closed -> straight to Open
+    fun releaseInMotion_respectsDirectionAndInertia() {
+        // Gentle upward nudge from Closed still well below Half -> Half
+        assertEquals(
+            PanelSnapDetent.Half,
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 830f,
+                velocityPxPerSec = -1500f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
+        )
+
+        // Upward swipe in motion from Half -> Open
         assertEquals(
             PanelSnapDetent.Open,
-            PanelSnapPhysics.resolveTargetDetent(820f, -6000f, open, half, closed, density),
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Half,
+                currentOffsetPx = 550f,
+                velocityPxPerSec = -1600f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
         )
-        // Fast downward flick from near Open -> straight to Closed
+
+        // Downward swipe in motion from Half -> Closed
         assertEquals(
             PanelSnapDetent.Closed,
-            PanelSnapPhysics.resolveTargetDetent(190f, 6000f, open, half, closed, density),
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Half,
+                currentOffsetPx = 570f,
+                velocityPxPerSec = 1600f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
+        )
+
+        // Fast upward flick from near Closed -> directly to Open
+        assertEquals(
+            PanelSnapDetent.Open,
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Closed,
+                currentOffsetPx = 820f,
+                velocityPxPerSec = -5500f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
+        )
+
+        // Fast downward flick from near Open -> directly to Closed
+        assertEquals(
+            PanelSnapDetent.Closed,
+            PanelSnapPhysics.resolveTargetDetent(
+                PanelSnapDetent.Open,
+                currentOffsetPx = 190f,
+                velocityPxPerSec = 5500f,
+                openOffsetPx = open,
+                halfOffsetPx = half,
+                closedOffsetPx = closed,
+                density = density,
+            ),
         )
     }
 }

@@ -171,8 +171,14 @@ fun LauncherScreen(
     var closedAnchorPx by remember { mutableFloatStateOf(0f) }
 
     fun resolveDetentForRelease(offset: Float, velocity: Float): PanelDetent {
+        val startDetent = when (panelState.currentValue) {
+            PanelDetent.Open -> PanelSnapDetent.Open
+            PanelDetent.Half -> PanelSnapDetent.Half
+            PanelDetent.Closed -> PanelSnapDetent.Closed
+        }
         return when (
             PanelSnapPhysics.resolveTargetDetent(
+                startDetent = startDetent,
                 currentOffsetPx = offset,
                 velocityPxPerSec = velocity,
                 openOffsetPx = openAnchorPx,
