@@ -65,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -107,7 +108,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val PANEL_COLUMNS = 4
-private val CLOSED_CONTENT_HEIGHT = 128.dp
+private val CLOSED_CONTENT_HEIGHT = 96.dp
 private val HALF_CONTENT_HEIGHT = 312.dp
 private val OPEN_TOP_MIN_CLEARANCE = 96.dp
 private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
@@ -681,6 +682,8 @@ fun LauncherScreen(
             1f
         }
         val isPanelOpen = panelState.targetValue == PanelDetent.Open || openProgress > 0.7f
+        val showDockLabels = openProgress > 0.12f
+        val drawerRowsAlpha = ((openProgress - 0.03f) / 0.15f).coerceIn(0f, 1f)
         val showDesktopDropZone = dragSession != null &&
             !isDesktopDrag &&
             (openProgress > 0.15f) &&
@@ -1009,6 +1012,9 @@ fun LauncherScreen(
                                         !hover.armed)
                                 )
                             var tileBounds by remember { mutableStateOf(Rect.Zero) }
+                            val isDockRow = index < PANEL_COLUMNS
+                            val rowAlpha = if (isDockRow) 1f else drawerRowsAlpha
+                            val rowInteractive = isDockRow || openProgress > 0.08f
 
                             PanelItemTile(
                                 item = item,
@@ -1018,7 +1024,9 @@ fun LauncherScreen(
                                 isBeingDragged = isDragged,
                                 isReorderTarget = isReorderTarget,
                                 isGroupArmed = isGroupArmed,
+                                showLabel = if (isDockRow) showDockLabels else true,
                                 modifier = Modifier
+                                    .alpha(rowAlpha)
                                     .onGloballyPositioned { coords ->
                                         val rect = coords.boundsInRoot()
                                         tileBounds = rect
@@ -1030,7 +1038,7 @@ fun LauncherScreen(
                                             bottom = rect.bottom,
                                         )
                                     }
-                                    .clickable(enabled = dragSession == null) {
+                                    .clickable(enabled = dragSession == null && rowInteractive) {
                                         when (item) {
                                             is Item.App -> launchWithFeedback(item.key)
                                             is Item.Group -> controller.openGroup(item.id)
