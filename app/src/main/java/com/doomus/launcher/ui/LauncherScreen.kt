@@ -29,6 +29,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +81,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -124,6 +126,7 @@ import com.doomus.launcher.model.DesktopOperations
 import com.doomus.launcher.model.DragTargetResolver
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
+import com.doomus.launcher.model.PanelAutoScroll
 import com.doomus.launcher.model.PanelSnapDetent
 import com.doomus.launcher.model.PanelSnapPhysics
 import com.doomus.launcher.model.PinnedPanelOperations
@@ -138,7 +141,9 @@ private val PINNED_ROW_STEP_HEIGHT = 96.dp
 private val DIVIDER_HEIGHT = 28.dp
 private val OPEN_TOP_MIN_CLEARANCE = 96.dp
 private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
-private val GROUP_EXIT_MARGIN = 24.dp
+private val GROUP_EXIT_MARGIN = 4.dp
+private val PANEL_AUTOSCROLL_EDGE = 64.dp
+private val PANEL_AUTOSCROLL_MAX_SPEED = 780.dp
 private val EDGE_FLIP_THRESHOLD = 36.dp
 private const val EDGE_FLIP_DELAY_MS = 450L
 private val NOTIFICATION_PULL_DOWN_THRESHOLD = 48.dp
@@ -245,6 +250,7 @@ fun LauncherScreen(
     val drawerCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     val groupCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     var dividerCenterYPx by remember { mutableFloatStateOf(0f) }
+    var panelGridBounds by remember { mutableStateOf(Rect.Zero) }
     var groupCardBounds by remember { mutableStateOf(Rect.Zero) }
     var desktopGridBounds by remember { mutableStateOf(Rect.Zero) }
     var removeZoneBounds by remember { mutableStateOf(Rect.Zero) }
@@ -252,6 +258,8 @@ fun LauncherScreen(
     var currentPanelTopPx by remember { mutableFloatStateOf(0f) }
 
     val groupExitMarginPx = with(density) { GROUP_EXIT_MARGIN.toPx() }
+    val panelAutoScrollEdgePx = with(density) { PANEL_AUTOSCROLL_EDGE.toPx() }
+    val panelAutoScrollMaxSpeedPx = with(density) { PANEL_AUTOSCROLL_MAX_SPEED.toPx() }
     val edgeFlipThresholdPx = with(density) { EDGE_FLIP_THRESHOLD.toPx() }
     val notificationPullDownPx = with(density) { NOTIFICATION_PULL_DOWN_THRESHOLD.toPx() }
 
@@ -501,7 +509,9 @@ fun LauncherScreen(
         val originDrawerKey = (session.origin as? DragOrigin.Drawer)?.itemKey
 
         // 1. Check pinned slots (including empty null slots!).
-        val hitPinned = pinnedCellBounds.values.firstOrNull { it.contains(x, y) }
+        val hitPinned = pinnedCellBounds.values.firstOrNull {
+            it.contains(x, y) && (panelGridBounds == Rect.Zero || y in panelGridBounds.top..panelGridBounds.bottom)
+        }
         if (hitPinned != null && hitPinned.index in uiState.pinnedSlots.indices) {
             val slotIdx = hitPinned.index
             val existing = uiState.pinnedSlots[slotIdx]
@@ -527,7 +537,9 @@ fun LauncherScreen(
         }
 
         // 2. Check alphabetical drawer items below the divider.
-        val hitDrawer = drawerCellBounds.values.firstOrNull { it.contains(x, y) }
+        val hitDrawer = drawerCellBounds.values.firstOrNull {
+            it.contains(x, y) && (panelGridBounds == Rect.Zero || y in panelGridBounds.top..panelGridBounds.bottom)
+        }
         if (hitDrawer != null && hitDrawer.index in uiState.drawerItems.indices) {
             val drawerIdx = hitDrawer.index
             val targetItem = uiState.drawerItems[drawerIdx]
@@ -686,6 +698,50 @@ fun LauncherScreen(
             panelTarget = target,
             dwellState = nextDwell,
         )
+    }
+
+    // Auto-scroll the panel grid smoothly when dragging near its top or bottom edge so items
+    // hidden above (like the dock/pinned slots) or below scroll into view without cancelling drag.
+    val isPanelAutoScrollActive = dragSession != null &&
+        !isDesktopDrag &&
+        (uiState.openGroupRef == null || dragSession?.hideOriginGroupVisual == true)
+    LaunchedEffect(isPanelAutoScrollActive) {
+        if (!isPanelAutoScrollActive) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        while (true) {
+            val frameNanos = withFrameNanos { it }
+            val dtSec = if (lastFrameNanos == 0L) 0f else {
+                ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            }
+            lastFrameNanos = frameNanos
+
+            val active = dragSession ?: break
+            if (active.isDesktopDrag) break
+            if (panelGridBounds == Rect.Zero || dtSec <= 0f) continue
+
+            val velocity = PanelAutoScroll.computeVelocityPxPerSec(
+                pointerY = active.pointerRoot.y,
+                gridTop = panelGridBounds.top,
+                gridBottom = panelGridBounds.bottom,
+                edgeZonePx = panelAutoScrollEdgePx,
+                maxSpeedPxPerSec = panelAutoScrollMaxSpeedPx,
+                canScrollBackward = gridState.canScrollBackward,
+                canScrollForward = gridState.canScrollForward,
+            )
+            if (velocity != 0f) {
+                val scrolled = gridState.scrollBy(velocity * dtSec)
+                if (scrolled != 0f) {
+                    val now = SystemClock.uptimeMillis()
+                    val (target, nextDwell) = resolvePanelTarget(
+                        session = active,
+                        x = active.pointerRoot.x,
+                        y = active.pointerRoot.y,
+                        nowMs = now,
+                    )
+                    dragSession = active.copy(panelTarget = target, dwellState = nextDwell)
+                }
+            }
+        }
     }
 
     fun finishDrag() {
@@ -1332,8 +1388,14 @@ fun LauncherScreen(
                     // 1) Pinned manual-order zone (with empty slots; row 0 = Dock; all rows = Half)
                     // 2) Draggable horizontal divider (resizes pinnedRows 1..4)
                     // 3) Alphabetical drawer (all remaining apps + drawer groups)
+                    //
+                    // Long-press drag is hosted on this persistent LazyVerticalGrid container (not
+                    // individual tiles) so auto-scrolling the initiating tile off-screen never
+                    // disposes the pointerInput scope or cancels the drag.
                     val isDraggingInPanel = dragSession != null && !isDesktopDrag
                     val panelTarget = dragSession?.panelTarget ?: PanelDropTarget.None
+                    val currentPinnedExtraAlpha by rememberUpdatedState(pinnedExtraAlpha)
+                    val currentAlphabeticalAlpha by rememberUpdatedState(alphabeticalDrawerAlpha)
 
                     LazyVerticalGrid(
                         state = gridState,
@@ -1341,7 +1403,76 @@ fun LauncherScreen(
                         userScrollEnabled = dragSession == null && openProgress > 0.25f,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .onGloballyPositioned { coords ->
+                                panelGridBounds = coords.boundsInRoot()
+                            }
+                            .pointerInput(Unit) {
+                                var activeGridDrag = false
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { localOffset ->
+                                        val rootPos = Offset(
+                                            x = panelGridBounds.left + localOffset.x,
+                                            y = panelGridBounds.top + localOffset.y,
+                                        )
+                                        val hitPinned = pinnedCellBounds.values.firstOrNull {
+                                            it.contains(rootPos.x, rootPos.y)
+                                        }
+                                        if (hitPinned != null) {
+                                            val slotIdx = hitPinned.index
+                                            val slotInteractive =
+                                                slotIdx < PANEL_COLUMNS || currentPinnedExtraAlpha > 0.2f
+                                            val slotItem = uiState.pinnedSlots.getOrNull(slotIdx)
+                                            if (slotInteractive && slotItem != null) {
+                                                activeGridDrag = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                dragSession = DragSession(
+                                                    item = slotItem,
+                                                    origin = DragOrigin.Pinned(slotIdx),
+                                                    pointerRoot = rootPos,
+                                                    panelTarget = PanelDropTarget.PinnedSlot(slotIdx),
+                                                )
+                                                return@detectDragGesturesAfterLongPress
+                                            }
+                                        }
+
+                                        val hitDrawer = drawerCellBounds.values.firstOrNull {
+                                            it.contains(rootPos.x, rootPos.y)
+                                        }
+                                        if (hitDrawer != null && currentAlphabeticalAlpha > 0.2f) {
+                                            val drawerItem = uiState.drawerItems.getOrNull(hitDrawer.index)
+                                            if (drawerItem != null) {
+                                                activeGridDrag = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                dragSession = DragSession(
+                                                    item = drawerItem,
+                                                    origin = DragOrigin.Drawer(itemStableKey(drawerItem)),
+                                                    pointerRoot = rootPos,
+                                                )
+                                                return@detectDragGesturesAfterLongPress
+                                            }
+                                        }
+                                        activeGridDrag = false
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        if (!activeGridDrag) return@detectDragGesturesAfterLongPress
+                                        change.consume()
+                                        updateDragPointer(dragAmount)
+                                    },
+                                    onDragEnd = {
+                                        if (activeGridDrag) {
+                                            activeGridDrag = false
+                                            finishDrag()
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        if (activeGridDrag) {
+                                            activeGridDrag = false
+                                            dragSession = null
+                                        }
+                                    },
+                                )
+                            },
                         contentPadding = PaddingValues(
                             start = 12.dp,
                             end = 12.dp,
@@ -1359,6 +1490,10 @@ fun LauncherScreen(
                             val isDockRow = slotIndex < PANEL_COLUMNS
                             val slotAlpha = if (isDockRow) 1f else pinnedExtraAlpha
                             val slotInteractive = isDockRow || pinnedExtraAlpha > 0.2f
+
+                            DisposableEffect(slotIndex) {
+                                onDispose { pinnedCellBounds.remove(slotIndex) }
+                            }
 
                             val isDropTarget = isDraggingInPanel && (
                                 (panelTarget is PanelDropTarget.PinnedSlot && panelTarget.slotIndex == slotIndex) ||
@@ -1395,7 +1530,6 @@ fun LauncherScreen(
                                     is DragOrigin.PanelToDesktop -> origin.sourcePinnedSlot == slotIndex
                                     else -> false
                                 }
-                                var tileBounds by remember { mutableStateOf(Rect.Zero) }
 
                                 PanelItemTile(
                                     item = slotItem,
@@ -1410,7 +1544,6 @@ fun LauncherScreen(
                                         .alpha(slotAlpha)
                                         .onGloballyPositioned { coords ->
                                             val rect = coords.boundsInRoot()
-                                            tileBounds = rect
                                             pinnedCellBounds[slotIndex] = CellBounds(
                                                 index = slotIndex,
                                                 left = rect.left,
@@ -1424,32 +1557,6 @@ fun LauncherScreen(
                                                 is Item.App -> launchWithFeedback(slotItem.key)
                                                 is Item.Group -> controller.openGroup(slotItem.id)
                                             }
-                                        }
-                                        .pointerInput(slotItem, slotIndex, slotInteractive) {
-                                            if (!slotInteractive) return@pointerInput
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = { localOffset ->
-                                                    haptic.performHapticFeedback(
-                                                        HapticFeedbackType.LongPress,
-                                                    )
-                                                    val rootPos = Offset(
-                                                        x = tileBounds.left + localOffset.x,
-                                                        y = tileBounds.top + localOffset.y,
-                                                    )
-                                                    dragSession = DragSession(
-                                                        item = slotItem,
-                                                        origin = DragOrigin.Pinned(slotIndex),
-                                                        pointerRoot = rootPos,
-                                                        panelTarget = PanelDropTarget.PinnedSlot(slotIndex),
-                                                    )
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    updateDragPointer(dragAmount)
-                                                },
-                                                onDragEnd = { finishDrag() },
-                                                onDragCancel = { dragSession = null },
-                                            )
                                         },
                                 )
                             }
@@ -1506,7 +1613,10 @@ fun LauncherScreen(
                                     panelTarget is PanelDropTarget.DrawerGroupCandidate &&
                                     panelTarget.drawerIndex == drawerIndex &&
                                     panelTarget.armed
-                                var tileBounds by remember { mutableStateOf(Rect.Zero) }
+
+                                DisposableEffect(drawerIndex) {
+                                    onDispose { drawerCellBounds.remove(drawerIndex) }
+                                }
 
                                 PanelItemTile(
                                     item = item,
@@ -1521,7 +1631,6 @@ fun LauncherScreen(
                                         .alpha(alphabeticalDrawerAlpha)
                                         .onGloballyPositioned { coords ->
                                             val rect = coords.boundsInRoot()
-                                            tileBounds = rect
                                             drawerCellBounds[drawerIndex] = CellBounds(
                                                 index = drawerIndex,
                                                 left = rect.left,
@@ -1535,31 +1644,6 @@ fun LauncherScreen(
                                                 is Item.App -> launchWithFeedback(item.key)
                                                 is Item.Group -> controller.openGroup(item.id)
                                             }
-                                        }
-                                        .pointerInput(stableKey, drawerInteractive) {
-                                            if (!drawerInteractive) return@pointerInput
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = { localOffset ->
-                                                    haptic.performHapticFeedback(
-                                                        HapticFeedbackType.LongPress,
-                                                    )
-                                                    val rootPos = Offset(
-                                                        x = tileBounds.left + localOffset.x,
-                                                        y = tileBounds.top + localOffset.y,
-                                                    )
-                                                    dragSession = DragSession(
-                                                        item = item,
-                                                        origin = DragOrigin.Drawer(stableKey),
-                                                        pointerRoot = rootPos,
-                                                    )
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    updateDragPointer(dragAmount)
-                                                },
-                                                onDragEnd = { finishDrag() },
-                                                onDragCancel = { dragSession = null },
-                                            )
                                         },
                                 )
                             }

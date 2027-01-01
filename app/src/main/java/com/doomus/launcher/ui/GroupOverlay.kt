@@ -28,8 +28,10 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,12 +86,18 @@ fun GroupOverlay(
     val hiddenForDetach = dragSession?.hideOriginGroupVisual == true
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
+    val currentDragSession by rememberUpdatedState(dragSession)
+    val currentGroup by rememberUpdatedState(group)
+    val currentEditable by rememberUpdatedState(editable)
     val currentOnStartGroupAppDrag by rememberUpdatedState(onStartGroupAppDrag)
     val currentOnDragMove by rememberUpdatedState(onDragMove)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
     val currentOnRenameGroup by rememberUpdatedState(onRenameGroup)
     val nameFieldState = rememberTextFieldState(initialText = group.name)
+
+    val localCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
+    var gridBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
 
     LaunchedEffect(group.id, editable) {
         if (!editable) return@LaunchedEffect
@@ -100,25 +108,23 @@ fun GroupOverlay(
         }
     }
 
+    // Keep modifier structure constant regardless of dragSession so starting a drag inside the
+    // group card never mutates parent pointer nodes or cancels the active gesture.
     Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = if (hiddenForDetach) 0f else 1f }
             .background(Color(0x88000000))
-            .then(
-                if (dragSession == null) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            if (editable) {
-                                currentOnRenameGroup(nameFieldState.text.toString())
-                            }
-                            onDismiss()
-                        },
-                    )
-                } else {
-                    Modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    if (currentDragSession == null) {
+                        if (currentEditable) {
+                            currentOnRenameGroup(nameFieldState.text.toString())
+                        }
+                        onDismiss()
+                    }
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -196,12 +202,57 @@ fun GroupOverlay(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // Host long-press drag on the persistent grid container so dragging an app out of
+            // the group card (or across grid recompositions) never cancels the pointer stream.
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 userScrollEnabled = dragSession == null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp),
+                    .heightIn(max = 320.dp)
+                    .onGloballyPositioned { coords ->
+                        gridBoundsInRoot = coords.boundsInRoot()
+                    }
+                    .pointerInput(group.id, editable) {
+                        if (!editable) return@pointerInput
+                        var activeDrag = false
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { localOffset ->
+                                val rootPos = Offset(
+                                    x = gridBoundsInRoot.left + localOffset.x,
+                                    y = gridBoundsInRoot.top + localOffset.y,
+                                )
+                                val hit = localCellBounds.values.firstOrNull {
+                                    it.contains(rootPos.x, rootPos.y)
+                                }
+                                val appKey = hit?.let { currentGroup.apps.getOrNull(it.index) }
+                                if (hit != null && appKey != null) {
+                                    activeDrag = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnStartGroupAppDrag(hit.index, appKey, rootPos)
+                                } else {
+                                    activeDrag = false
+                                }
+                            },
+                            onDrag = { change, dragAmount ->
+                                if (!activeDrag) return@detectDragGesturesAfterLongPress
+                                change.consume()
+                                currentOnDragMove(dragAmount)
+                            },
+                            onDragEnd = {
+                                if (activeDrag) {
+                                    activeDrag = false
+                                    currentOnDragEnd()
+                                }
+                            },
+                            onDragCancel = {
+                                if (activeDrag) {
+                                    activeDrag = false
+                                    currentOnDragCancel()
+                                }
+                            },
+                        )
+                    },
                 contentPadding = PaddingValues(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -216,55 +267,38 @@ fun GroupOverlay(
                             it.groupId == group.id && it.appIndex == index
                         } == true
                     val isDropTarget = dragSession != null && dragSession.groupDropIndex == index
-                    var tileBounds by remember { mutableStateOf(Rect.Zero) }
+
+                    DisposableEffect(index) {
+                        onDispose { localCellBounds.remove(index) }
+                    }
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onGloballyPositioned { coords ->
                                 val rect = coords.boundsInRoot()
-                                tileBounds = rect
-                                onCellBoundsChanged(
-                                    index,
-                                    CellBounds(
-                                        index = index,
-                                        left = rect.left,
-                                        top = rect.top,
-                                        right = rect.right,
-                                        bottom = rect.bottom,
-                                    ),
+                                val bounds = CellBounds(
+                                    index = index,
+                                    left = rect.left,
+                                    top = rect.top,
+                                    right = rect.right,
+                                    bottom = rect.bottom,
                                 )
+                                localCellBounds[index] = bounds
+                                onCellBoundsChanged(index, bounds)
                             }
                             .clip(RoundedCornerShape(14.dp))
                             .background(
                                 if (isDropTarget) Color(0x3358A6FF) else Color.Transparent,
                             )
                             .graphicsLayer { alpha = if (isDraggedFromHere) 0.25f else 1f }
-                            .clickable(enabled = dragSession == null) {
-                                onAppClick(appKey)
-                            }
-                            .then(
-                                if (editable) {
-                                    Modifier.pointerInput(group.id, appKey, index) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { localOffset ->
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                val rootPos = Offset(
-                                                    x = tileBounds.left + localOffset.x,
-                                                    y = tileBounds.top + localOffset.y,
-                                                )
-                                                currentOnStartGroupAppDrag(index, appKey, rootPos)
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                currentOnDragMove(dragAmount)
-                                            },
-                                            onDragEnd = { currentOnDragEnd() },
-                                            onDragCancel = { currentOnDragCancel() },
-                                        )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (currentDragSession == null) {
+                                        onAppClick(appKey)
                                     }
-                                } else {
-                                    Modifier
                                 },
                             )
                             .padding(vertical = 8.dp, horizontal = 4.dp),
