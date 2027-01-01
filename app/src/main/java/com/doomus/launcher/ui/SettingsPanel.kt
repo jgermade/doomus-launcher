@@ -1,5 +1,7 @@
 package com.doomus.launcher.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -652,38 +656,40 @@ fun HamburgerMenuIcon(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    val progress by animateFloatAsState(
+        targetValue = if (isSettingsOpen) 1f else 0f,
+        animationSpec = spring(stiffness = 420f),
+        label = "hamburgerBackMorph",
+    )
     Canvas(modifier = modifier) {
         val strokeWidth = size.minDimension * 0.11f
-        if (isSettingsOpen) {
-            val pad = size.minDimension * 0.22f
-            drawLine(
-                color = color,
-                start = Offset(pad, pad),
-                end = Offset(size.width - pad, size.height - pad),
-                strokeWidth = strokeWidth,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = color,
-                start = Offset(size.width - pad, pad),
-                end = Offset(pad, size.height - pad),
-                strokeWidth = strokeWidth,
-                cap = StrokeCap.Round,
-            )
-        } else {
-            val left = size.width * 0.16f
-            val right = size.width * 0.84f
-            for (yFrac in listOf(0.26f, 0.50f, 0.74f)) {
-                val y = size.height * yFrac
-                drawLine(
-                    color = color,
-                    start = Offset(left, y),
-                    end = Offset(right, y),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
+        val w = size.width
+        val h = size.height
+
+        // Top bar -> upper arrow wing
+        drawLine(
+            color = color,
+            start = Offset(w * lerp(0.16f, 0.22f, progress), h * lerp(0.26f, 0.50f, progress)),
+            end = Offset(w * lerp(0.84f, 0.48f, progress), h * lerp(0.26f, 0.24f, progress)),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
+        // Middle bar -> arrow shaft
+        drawLine(
+            color = color,
+            start = Offset(w * lerp(0.16f, 0.22f, progress), h * 0.50f),
+            end = Offset(w * lerp(0.84f, 0.78f, progress), h * 0.50f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
+        // Bottom bar -> lower arrow wing
+        drawLine(
+            color = color,
+            start = Offset(w * lerp(0.16f, 0.22f, progress), h * lerp(0.74f, 0.50f, progress)),
+            end = Offset(w * lerp(0.84f, 0.48f, progress), h * lerp(0.74f, 0.76f, progress)),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
     }
 }
 
