@@ -7,15 +7,21 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -50,18 +56,23 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.CellBounds
 import com.doomus.launcher.model.ComponentKey
+import com.doomus.launcher.model.GroupPopupPositioning
 import com.doomus.launcher.model.Item
 
 @Composable
@@ -71,6 +82,7 @@ fun GroupOverlay(
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
     dragSession: DragSession?,
+    anchorCenterRoot: Offset? = null,
     editable: Boolean = true,
     onCardBoundsChanged: (Rect) -> Unit,
     onCellBoundsChanged: (Int, CellBounds) -> Unit,
@@ -98,6 +110,8 @@ fun GroupOverlay(
 
     val localCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     var gridBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
 
     LaunchedEffect(group.id, editable) {
         if (!editable) return@LaunchedEffect
@@ -110,11 +124,11 @@ fun GroupOverlay(
 
     // Keep modifier structure constant regardless of dragSession so starting a drag inside the
     // group card never mutates parent pointer nodes or cancels the active gesture.
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = if (hiddenForDetach) 0f else 1f }
-            .background(Color(0x88000000))
+            .background(Color(0x66000000))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -127,25 +141,47 @@ fun GroupOverlay(
                     }
                 },
             ),
-        contentAlignment = Alignment.Center,
     ) {
+        val screenWidthPx = with(density) { maxWidth.toPx() }
+        val screenHeightPx = with(density) { maxHeight.toPx() }
+        val topInsetPx = with(density) {
+            WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
+        }
+        val bottomInsetPx = with(density) {
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
+        }
+        val marginPx = with(density) { 16.dp.toPx() }
+
+        val popupOffset = GroupPopupPositioning.computeTopLeft(
+            anchorCenterX = anchorCenterRoot?.x,
+            anchorCenterY = anchorCenterRoot?.y,
+            popupWidthPx = cardSize.width.toFloat(),
+            popupHeightPx = cardSize.height.toFloat(),
+            screenWidthPx = screenWidthPx,
+            screenHeightPx = screenHeightPx,
+            topInsetPx = topInsetPx,
+            bottomInsetPx = bottomInsetPx,
+            marginPx = marginPx,
+        )
+
         Column(
             modifier = Modifier
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 360.dp)
-                .fillMaxWidth()
+                .offset { IntOffset(popupOffset.x, popupOffset.y) }
+                .widthIn(min = 240.dp, max = 312.dp)
+                .onSizeChanged { cardSize = it }
                 .onGloballyPositioned { coords ->
                     onCardBoundsChanged(coords.boundsInRoot())
                 }
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xF01A1E28))
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(28.dp))
+                .graphicsLayer { alpha = if (cardSize == IntSize.Zero) 0f else 1f }
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xF21A1E28))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(26.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 )
-                .padding(20.dp),
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(

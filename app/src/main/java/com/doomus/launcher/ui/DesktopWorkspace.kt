@@ -78,7 +78,7 @@ fun DesktopWorkspace(
     onGridBoundsChanged: (Rect) -> Unit,
     onRemoveZoneBoundsChanged: (Rect) -> Unit,
     onAppClick: (ComponentKey) -> Unit,
-    onGroupClick: (desktopIndex: Int) -> Unit,
+    onGroupClick: (desktopIndex: Int, anchorCenterRoot: Offset) -> Unit,
     onStartDesktopDrag: (desktopIndex: Int, item: Item, widthCells: Int, heightCells: Int, pointerRoot: Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -237,7 +237,7 @@ private fun DesktopGridPage(
     previewPlacement: Placement?,
     pageFull: Boolean,
     onAppClick: (ComponentKey) -> Unit,
-    onGroupClick: (desktopIndex: Int) -> Unit,
+    onGroupClick: (desktopIndex: Int, anchorCenterRoot: Offset) -> Unit,
     onStartDesktopDrag: (desktopIndex: Int, item: Item, widthCells: Int, heightCells: Int, pointerRoot: Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -342,7 +342,7 @@ private fun DesktopGridPage(
                                 .clickable(enabled = dragSession == null) {
                                     when (val target = desktopItem.item) {
                                         is Item.App -> onAppClick(target.key)
-                                        is Item.Group -> onGroupClick(globalIndex)
+                                        is Item.Group -> onGroupClick(globalIndex, itemBounds.center)
                                     }
                                 }
                                 .pointerInput(globalIndex, desktopItem.item, placement) {

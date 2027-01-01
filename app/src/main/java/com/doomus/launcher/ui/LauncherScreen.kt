@@ -252,6 +252,7 @@ fun LauncherScreen(
     var dividerCenterYPx by remember { mutableFloatStateOf(0f) }
     var panelGridBounds by remember { mutableStateOf(Rect.Zero) }
     var groupCardBounds by remember { mutableStateOf(Rect.Zero) }
+    var openGroupAnchorRoot by remember { mutableStateOf<Offset?>(null) }
     var desktopGridBounds by remember { mutableStateOf(Rect.Zero) }
     var removeZoneBounds by remember { mutableStateOf(Rect.Zero) }
     var screenWidthPx by remember { mutableFloatStateOf(0f) }
@@ -347,6 +348,14 @@ fun LauncherScreen(
                         isExistingGroup = true,
                         armed = true,
                     )
+                }
+                val cell = if (candidate.isPinned) {
+                    pinnedCellBounds[candidate.index]
+                } else {
+                    drawerCellBounds[candidate.index]
+                }
+                openGroupAnchorRoot = cell?.let {
+                    Offset((it.left + it.right) / 2f, (it.top + it.bottom) / 2f)
                 }
                 dragSession = latest.copy(
                     panelTarget = armedTarget,
@@ -1181,7 +1190,10 @@ fun LauncherScreen(
                 onGridBoundsChanged = { desktopGridBounds = it },
                 onRemoveZoneBoundsChanged = { removeZoneBounds = it },
                 onAppClick = ::launchWithFeedback,
-                onGroupClick = controller::openDesktopGroup,
+                onGroupClick = { desktopIndex, anchorCenter ->
+                    openGroupAnchorRoot = anchorCenter
+                    controller.openDesktopGroup(desktopIndex)
+                },
                 onStartDesktopDrag = { desktopIndex, item, widthCells, heightCells, pointerRoot ->
                     val (preview, full) = computeDesktopPreview(
                         pointerRoot = pointerRoot,
@@ -1555,7 +1567,13 @@ fun LauncherScreen(
                                         .clickable(enabled = dragSession == null && slotInteractive) {
                                             when (slotItem) {
                                                 is Item.App -> launchWithFeedback(slotItem.key)
-                                                is Item.Group -> controller.openGroup(slotItem.id)
+                                                is Item.Group -> {
+                                                    val cell = pinnedCellBounds[slotIndex]
+                                                    openGroupAnchorRoot = cell?.let {
+                                                        Offset((it.left + it.right) / 2f, (it.top + it.bottom) / 2f)
+                                                    }
+                                                    controller.openGroup(slotItem.id)
+                                                }
                                             }
                                         },
                                 )
@@ -1642,7 +1660,13 @@ fun LauncherScreen(
                                         .clickable(enabled = dragSession == null && drawerInteractive) {
                                             when (item) {
                                                 is Item.App -> launchWithFeedback(item.key)
-                                                is Item.Group -> controller.openGroup(item.id)
+                                                is Item.Group -> {
+                                                    val cell = drawerCellBounds[drawerIndex]
+                                                    openGroupAnchorRoot = cell?.let {
+                                                        Offset((it.left + it.right) / 2f, (it.top + it.bottom) / 2f)
+                                                    }
+                                                    controller.openGroup(item.id)
+                                                }
                                             }
                                         },
                                 )
@@ -1672,7 +1696,7 @@ fun LauncherScreen(
             )
         }
 
-        // Layer 4: Open group overlay (supports panel groups and desktop group shortcuts).
+        // Layer 4: Open group overlay anchored directly over the tapped/hovered group icon.
         val openGroup = uiState.openGroup
         if (openGroup != null) {
             GroupOverlay(
@@ -1681,6 +1705,7 @@ fun LauncherScreen(
                 iconCache = iconCache,
                 cacheVersion = cacheVersion,
                 dragSession = dragSession,
+                anchorCenterRoot = openGroupAnchorRoot,
                 editable = uiState.isOpenGroupEditable,
                 onCardBoundsChanged = { groupCardBounds = it },
                 onCellBoundsChanged = { idx, bounds -> groupCellBounds[idx] = bounds },
