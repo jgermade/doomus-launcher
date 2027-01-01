@@ -124,7 +124,7 @@ fun DesktopWorkspace(
     val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .then(
@@ -138,13 +138,118 @@ fun DesktopWorkspace(
                     Modifier
                 },
             ),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Top "Remove from Desktop" bar when dragging an existing desktop item.
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Measure available vertical space to fit whole drawer-sized rows, top-aligned right
+            // below the status bar so widgets and shortcuts can sit all the way at the top.
+            val rowHeight = iconSize + DESKTOP_CELL_CHROME_HEIGHT
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(start = 12.dp, end = 12.dp, top = 6.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val measuredRows = (maxHeight / rowHeight).toInt().coerceAtLeast(4)
+                SideEffect {
+                    onDesktopRowsMeasured(measuredRows)
+                }
+                val effectiveRows = desktopGrid.rows
+                val gridHeight = rowHeight * effectiveRows
+
+                // Multi-page cell-based desktop pager sized to exact whole drawer-sized rows so
+                // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = dragSession == null && !isPanelInteractive && resizingWidgetId == null,
+                    beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(gridHeight)
+                        .onGloballyPositioned { coords ->
+                            onGridBoundsChanged(coords.boundsInRoot())
+                        },
+                ) { pageIndex ->
+                    DesktopGridPage(
+                        pageIndex = pageIndex,
+                        desktopItems = desktopItems,
+                        desktopGrid = desktopGrid,
+                        cellHeight = rowHeight,
+                        desktopCellSpacing = DESKTOP_CELL_SPACING,
+                        iconSize = iconSize,
+                        labelSize = labelSize,
+                        appsByKey = appsByKey,
+                        iconCache = iconCache,
+                        cacheVersion = cacheVersion,
+                        widgetHostController = widgetHostController,
+                        resizingWidgetId = resizingWidgetId,
+                        dragSession = dragSession,
+                        isPanelInteractive = isPanelInteractive,
+                        previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
+                            it.page == pageIndex
+                        },
+                        pageFull = dragSession?.desktopPageFull == true &&
+                            pagerState.currentPage == pageIndex,
+                        onAppClick = onAppClick,
+                        onGroupClick = onGroupClick,
+                        onStartDesktopDrag = { idx, item, w, h, pos ->
+                            currentOnStartDesktopDrag(idx, item, w, h, pos)
+                        },
+                        onStartDesktopWidgetDrag = { idx, widgetId, label, w, h, pos ->
+                            currentOnStartDesktopWidgetDrag(idx, widgetId, label, w, h, pos)
+                        },
+                        onDragMove = { currentOnDragMove(it) },
+                        onDragMoveAbsolute = { currentOnDragMoveAbsolute(it) },
+                        onDragEnd = { currentOnDragEnd() },
+                        onWidgetDragEnd = { widgetId, moved ->
+                            currentOnWidgetDragEnd(widgetId, moved)
+                        },
+                        onDragCancel = { currentOnDragCancel() },
+                        onResizeWidget = onResizeWidget,
+                        onConfigureWidget = onConfigureWidget,
+                        onRemoveWidget = onRemoveWidget,
+                        onDismissWidgetResize = onDismissWidgetResize,
+                    )
+                }
+            }
+
+            // Page indicator dots when there is more than one page.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (pageCount > 1) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(pageCount) { index ->
+                            val active = index == pagerState.currentPage
+                            Box(
+                                modifier = Modifier
+                                    .size(if (active) 7.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active) Color(0xE6FFFFFF) else Color(0x55FFFFFF),
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating "Remove from Desktop" pill overlaid at top only while dragging a desktop item,
+        // so it never steals permanent vertical space from row 0.
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
+                .align(Alignment.TopCenter)
+                .padding(top = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             androidx.compose.animation.AnimatedVisibility(
@@ -177,105 +282,6 @@ fun DesktopWorkspace(
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                     )
-                }
-            }
-        }
-
-        // Measure available vertical space to fit whole drawer-sized rows.
-        val rowHeight = iconSize + DESKTOP_CELL_CHROME_HEIGHT
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val measuredRows = (maxHeight / rowHeight).toInt().coerceAtLeast(4)
-            SideEffect {
-                onDesktopRowsMeasured(measuredRows)
-            }
-            val effectiveRows = desktopGrid.rows
-            val gridHeight = rowHeight * effectiveRows
-
-            // Multi-page cell-based desktop pager sized to exact whole drawer-sized rows so
-            // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = dragSession == null && !isPanelInteractive && resizingWidgetId == null,
-                beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(gridHeight)
-                    .onGloballyPositioned { coords ->
-                        onGridBoundsChanged(coords.boundsInRoot())
-                    },
-            ) { pageIndex ->
-                DesktopGridPage(
-                    pageIndex = pageIndex,
-                    desktopItems = desktopItems,
-                    desktopGrid = desktopGrid,
-                    cellHeight = rowHeight,
-                    desktopCellSpacing = DESKTOP_CELL_SPACING,
-                    iconSize = iconSize,
-                    labelSize = labelSize,
-                    appsByKey = appsByKey,
-                    iconCache = iconCache,
-                    cacheVersion = cacheVersion,
-                    widgetHostController = widgetHostController,
-                    resizingWidgetId = resizingWidgetId,
-                    dragSession = dragSession,
-                    isPanelInteractive = isPanelInteractive,
-                    previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
-                        it.page == pageIndex
-                    },
-                    pageFull = dragSession?.desktopPageFull == true &&
-                        pagerState.currentPage == pageIndex,
-                    onAppClick = onAppClick,
-                    onGroupClick = onGroupClick,
-                    onStartDesktopDrag = { idx, item, w, h, pos ->
-                        currentOnStartDesktopDrag(idx, item, w, h, pos)
-                    },
-                    onStartDesktopWidgetDrag = { idx, widgetId, label, w, h, pos ->
-                        currentOnStartDesktopWidgetDrag(idx, widgetId, label, w, h, pos)
-                    },
-                    onDragMove = { currentOnDragMove(it) },
-                    onDragMoveAbsolute = { currentOnDragMoveAbsolute(it) },
-                    onDragEnd = { currentOnDragEnd() },
-                    onWidgetDragEnd = { widgetId, moved ->
-                        currentOnWidgetDragEnd(widgetId, moved)
-                    },
-                    onDragCancel = { currentOnDragCancel() },
-                    onResizeWidget = onResizeWidget,
-                    onConfigureWidget = onConfigureWidget,
-                    onRemoveWidget = onRemoveWidget,
-                    onDismissWidgetResize = onDismissWidgetResize,
-                )
-            }
-        }
-
-        // Page indicator dots when there is more than one page.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(22.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (pageCount > 1) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    repeat(pageCount) { index ->
-                        val active = index == pagerState.currentPage
-                        Box(
-                            modifier = Modifier
-                                .size(if (active) 7.dp else 5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active) Color(0xE6FFFFFF) else Color(0x55FFFFFF),
-                                ),
-                        )
-                    }
                 }
             }
         }
