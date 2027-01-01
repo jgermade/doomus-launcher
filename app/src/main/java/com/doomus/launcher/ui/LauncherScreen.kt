@@ -1597,6 +1597,7 @@ fun LauncherScreen(
                 resizingWidgetId = resizingWidgetId,
                 dragSession = dragSession,
                 isPanelInteractive = openProgress > 0.1f,
+                widgetVisibilityAlpha = (1f - openProgress).coerceIn(0f, 1f),
                 isContextMenuOpen = desktopContextMenu != null,
                 onDesktopRowsMeasured = controller::setDesktopRows,
                 onGridBoundsChanged = { desktopGridBounds = it },

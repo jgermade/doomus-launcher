@@ -89,6 +89,7 @@ fun DesktopWorkspace(
     resizingWidgetId: Int?,
     dragSession: DragSession?,
     isPanelInteractive: Boolean,
+    widgetVisibilityAlpha: Float = 1f,
     isContextMenuOpen: Boolean = false,
     onDesktopRowsMeasured: (Int) -> Unit,
     onGridBoundsChanged: (Rect) -> Unit,
@@ -196,6 +197,7 @@ fun DesktopWorkspace(
                         resizingWidgetId = resizingWidgetId,
                         dragSession = dragSession,
                         isPanelInteractive = isPanelInteractive,
+                        widgetVisibilityAlpha = widgetVisibilityAlpha,
                         isContextMenuOpen = isContextMenuOpen,
                         previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
                             it.page == pageIndex
@@ -314,6 +316,7 @@ private fun DesktopGridPage(
     resizingWidgetId: Int?,
     dragSession: DragSession?,
     isPanelInteractive: Boolean,
+    widgetVisibilityAlpha: Float,
     isContextMenuOpen: Boolean,
     previewPlacement: Placement?,
     pageFull: Boolean,
@@ -434,6 +437,11 @@ private fun DesktopGridPage(
                 desktopCellSpacing * (placement.width - 1)
             val itemHeight = cellHeight * placement.height
 
+            val boxAlpha = when (desktopItem) {
+                is DesktopItem.Shortcut -> if (isBeingDragged) 0.25f else 1f
+                is DesktopItem.Widget -> 1f
+            }
+
             Box(
                 modifier = Modifier
                     .offset(
@@ -445,7 +453,7 @@ private fun DesktopGridPage(
                     .onGloballyPositioned { coords ->
                         itemBounds = coords.boundsInRoot()
                     }
-                    .alpha(if (isBeingDragged) 0.25f else 1f),
+                    .alpha(boxAlpha),
                 contentAlignment = Alignment.Center,
             ) {
                 when (desktopItem) {
@@ -506,6 +514,7 @@ private fun DesktopGridPage(
                             widget = desktopItem,
                             widthDp = itemWidth,
                             heightDp = itemHeight,
+                            widgetAlpha = (if (isBeingDragged) 0.25f else 1f) * widgetVisibilityAlpha,
                             widgetHostController = widgetHostController,
                             blockChildTouches = resizingWidgetId != null ||
                                 isPanelInteractive ||
@@ -567,6 +576,7 @@ private fun DesktopWidgetTile(
     widget: DesktopItem.Widget,
     widthDp: Dp,
     heightDp: Dp,
+    widgetAlpha: Float,
     widgetHostController: WidgetHostController,
     blockChildTouches: Boolean,
     fallbackLabel: String,
@@ -600,6 +610,7 @@ private fun DesktopWidgetTile(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(vertical = 3.dp)
+                .alpha(widgetAlpha)
                 .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0x991C2230))
@@ -701,6 +712,7 @@ private fun DesktopWidgetTile(
                 }
                 hostView.gestureListener = gestureListener
                 hostView.blockChildTouches = blockChildTouches
+                hostView.alpha = widgetAlpha
                 hostView.updateWidgetSizeDp(
                     widthDp = widthDp.value,
                     heightDp = (heightDp.value - 6f).coerceAtLeast(1f),
