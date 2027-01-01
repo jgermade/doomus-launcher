@@ -507,26 +507,35 @@ class LauncherControllerTest {
         assertEquals(4, reset.desktopGrid.columns)
         assertEquals(4, reset.pinnedSlots.size)
 
-        // General settings: collapseToDockOnReturn defaults true, showPinnedInDrawer defaults false.
+        // General settings: collapseToDockOnReturn & tapDesktopToOpenHalf default true, showPinnedInDrawer defaults false.
         assertTrue(reset.general.collapseToDockOnReturn)
         assertFalse(reset.general.showPinnedInDrawer)
+        assertTrue(reset.general.tapDesktopToOpenHalf)
         controller.pinDrawerItemToSlot(Item.App(alpha.key), targetSlot = 0)
         runCurrent()
         val pinnedHidden = controller.uiState.first { it.pinnedSlots[0] == Item.App(alpha.key) }
         assertTrue(pinnedHidden.drawerItems.isEmpty())
 
         controller.updateGeneralSettings {
-            it.copy(collapseToDockOnReturn = false, showPinnedInDrawer = true)
+            it.copy(
+                collapseToDockOnReturn = false,
+                showPinnedInDrawer = true,
+                tapDesktopToOpenHalf = false,
+            )
         }
         runCurrent()
         val updatedGeneral = controller.uiState.first {
-            !it.general.collapseToDockOnReturn && it.general.showPinnedInDrawer
+            !it.general.collapseToDockOnReturn &&
+                it.general.showPinnedInDrawer &&
+                !it.general.tapDesktopToOpenHalf
         }
         assertFalse(updatedGeneral.general.collapseToDockOnReturn)
         assertTrue(updatedGeneral.general.showPinnedInDrawer)
+        assertFalse(updatedGeneral.general.tapDesktopToOpenHalf)
         assertEquals(listOf(Item.App(alpha.key)), updatedGeneral.drawerItems)
         assertFalse(layoutRepo.layout.first().general.collapseToDockOnReturn)
         assertTrue(layoutRepo.layout.first().general.showPinnedInDrawer)
+        assertFalse(layoutRepo.layout.first().general.tapDesktopToOpenHalf)
     }
 
     @Test

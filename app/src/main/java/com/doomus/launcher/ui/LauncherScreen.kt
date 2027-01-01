@@ -1589,6 +1589,8 @@ fun LauncherScreen(
             (if (showDesktopDropZone) 0.08f else 0f)
         val overlayBgColor = Color(appearance.overlayBgColor)
         val overlayBlurRadius = appearance.overlayBlurDp.dp * overlayProgress
+        val isPanelExpanded = panelState.currentValue != PanelDetent.Closed ||
+            (panelState.targetValue != PanelDetent.Closed && openProgress > 0.02f)
 
         Box(
             modifier = Modifier
@@ -1619,12 +1621,27 @@ fun LauncherScreen(
                 widgetHostController = widgetHostController,
                 resizingWidgetId = resizingWidgetId,
                 dragSession = dragSession,
-                isPanelInteractive = openProgress > 0.1f,
+                isPanelInteractive = isPanelExpanded || openProgress > 0.02f,
                 widgetVisibilityAlpha = (1f - openProgress).coerceIn(0f, 1f),
                 isContextMenuOpen = desktopContextMenu != null,
                 onDesktopRowsMeasured = controller::setDesktopRows,
                 onGridBoundsChanged = { desktopGridBounds = it },
                 onRemoveZoneBoundsChanged = { removeZoneBounds = it },
+                onEmptyDesktopTap = {
+                    if (uiState.general.tapDesktopToOpenHalf &&
+                        enableHalfDetent &&
+                        dragSession == null &&
+                        appContextMenu == null &&
+                        desktopContextMenu == null &&
+                        uiState.openGroupRef == null &&
+                        resizingWidgetId == null &&
+                        panelState.currentValue == PanelDetent.Closed &&
+                        panelState.targetValue == PanelDetent.Closed &&
+                        openProgress < 0.02f
+                    ) {
+                        scope.launch { panelState.animateTo(PanelDetent.Half, panelSnapSpec) }
+                    }
+                },
                 onEmptyDesktopLongPress = { rootPos ->
                     if (dragSession == null && panelState.currentValue == PanelDetent.Closed) {
                         desktopContextMenu = DesktopContextMenuState(anchorRoot = rootPos)
@@ -1734,12 +1751,10 @@ fun LauncherScreen(
                     .background(overlayBgColor.copy(alpha = overlayAlpha)),
             )
 
-            // Tap-to-close hit target only in the visible top area when settled open/half.
+            // Tap-to-close hit target whenever the panel is open or in the intermediate (Half) detent.
             if (dragSession == null &&
                 uiState.openGroupRef == null &&
-                panelState.currentValue != PanelDetent.Closed &&
-                !panelState.isAnimationRunning &&
-                openProgress > 0.25f
+                isPanelExpanded
             ) {
                 Box(
                     modifier = Modifier

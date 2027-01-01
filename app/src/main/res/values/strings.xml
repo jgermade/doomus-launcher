@@ -50,6 +50,8 @@
     <string name="settings_return_to_dock_summary">Collapse drawer back to dock position when returning to the launcher</string>
     <string name="settings_show_pinned_in_drawer_title">Show dock apps in drawer</string>
     <string name="settings_show_pinned_in_drawer_summary">Keep dock and pinned apps visible in the alphabetical app list</string>
+    <string name="settings_tap_desktop_half_title">Tap desktop to open half drawer</string>
+    <string name="settings_tap_desktop_half_summary">Tap empty space on the desktop to open the intermediate drawer when enabled</string>
     <string name="notification_listener_label">Doomus notification dots</string>
     <string name="settings_group_notifications">Notifications</string>
     <string name="settings_notification_dots_title">Notification dots</string>

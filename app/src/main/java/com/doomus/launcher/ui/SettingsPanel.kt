@@ -158,6 +158,23 @@ fun SettingsPanel(
                                     onUpdateGeneral { it.copy(showPinnedInDrawer = checked) }
                                 },
                             )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp)
+                                    .height(1.dp)
+                                    .background(Color(0x1CFFFFFF)),
+                            )
+
+                            SettingsToggleRow(
+                                title = stringResource(R.string.settings_tap_desktop_half_title),
+                                subtitle = stringResource(R.string.settings_tap_desktop_half_summary),
+                                checked = general.tapDesktopToOpenHalf,
+                                onCheckedChange = { checked ->
+                                    onUpdateGeneral { it.copy(tapDesktopToOpenHalf = checked) }
+                                },
+                            )
                         }
                     }
 

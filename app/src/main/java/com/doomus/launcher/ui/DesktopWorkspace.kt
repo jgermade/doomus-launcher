@@ -97,6 +97,7 @@ fun DesktopWorkspace(
     onDesktopRowsMeasured: (Int) -> Unit,
     onGridBoundsChanged: (Rect) -> Unit,
     onRemoveZoneBoundsChanged: (Rect) -> Unit,
+    onEmptyDesktopTap: () -> Unit = {},
     onEmptyDesktopLongPress: (Offset) -> Unit = {},
     onAppClick: (ComponentKey) -> Unit,
     onGroupClick: (desktopIndex: Int, anchorCenterRoot: Offset) -> Unit,
@@ -131,6 +132,7 @@ fun DesktopWorkspace(
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+    val currentOnEmptyDesktopTap by rememberUpdatedState(onEmptyDesktopTap)
     val currentOnEmptyDesktopLongPress by rememberUpdatedState(onEmptyDesktopLongPress)
 
     Box(
@@ -143,6 +145,12 @@ fun DesktopWorkspace(
                         indication = null,
                         onClick = onDismissWidgetResize,
                     )
+                } else if (!isPanelInteractive && !isContextMenuOpen) {
+                    Modifier.pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { currentOnEmptyDesktopTap() },
+                        )
+                    }
                 } else {
                     Modifier
                 },
@@ -228,6 +236,7 @@ fun DesktopWorkspace(
                         onConfigureWidget = onConfigureWidget,
                         onRemoveWidget = onRemoveWidget,
                         onDismissWidgetResize = onDismissWidgetResize,
+                        onEmptyDesktopTap = { currentOnEmptyDesktopTap() },
                         onEmptyDesktopLongPress = { currentOnEmptyDesktopLongPress(it) },
                     )
                 }
@@ -347,11 +356,13 @@ private fun DesktopGridPage(
     onConfigureWidget: (appWidgetId: Int) -> Unit,
     onRemoveWidget: (appWidgetId: Int) -> Unit,
     onDismissWidgetResize: () -> Unit,
+    onEmptyDesktopTap: () -> Unit,
     onEmptyDesktopLongPress: (Offset) -> Unit,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isDesktopDrag = dragSession?.isDesktopDrag == true
+    val currentOnEmptyTap by rememberUpdatedState(onEmptyDesktopTap)
     val currentOnEmptyLongPress by rememberUpdatedState(onEmptyDesktopLongPress)
     var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
@@ -364,6 +375,7 @@ private fun DesktopGridPage(
                     return@pointerInput
                 }
                 detectTapGestures(
+                    onTap = { currentOnEmptyTap() },
                     onLongPress = { localOffset ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val coords = pageCoords

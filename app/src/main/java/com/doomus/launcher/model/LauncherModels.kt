@@ -54,6 +54,7 @@ sealed interface DesktopItem {
 data class GeneralSettings(
     val collapseToDockOnReturn: Boolean = true,
     val showPinnedInDrawer: Boolean = false,
+    val tapDesktopToOpenHalf: Boolean = true,
     val showNotificationDots: Boolean = true,
 )
 
