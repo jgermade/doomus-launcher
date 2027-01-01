@@ -21,6 +21,10 @@
     <string name="widget_remove_action">Remove</string>
     <string name="widget_done_action">Done</string>
     <string name="widget_unavailable">Widget unavailable</string>
+    <string name="widget_clock_label">Clock</string>
+    <string name="widget_clock_description">Minimal digital clock and date</string>
+    <string name="widget_calendar_label">Calendar</string>
+    <string name="widget_calendar_description">Compact current day and month</string>
     <string name="context_menu_app_info">App info</string>
     <string name="context_menu_uninstall">Uninstall</string>
     <string name="context_menu_pin_to_dock">Pin to dock</string>

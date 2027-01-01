@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="180dp"
+    android:height="90dp"
+    android:viewportWidth="180"
+    android:viewportHeight="90">
+    <path
+        android:fillColor="#E6161B24"
+        android:strokeColor="#38FFFFFF"
+        android:strokeWidth="2"
+        android:pathData="M22,6 L158,6 Q174,6 174,22 L174,68 Q174,84 158,84 L22,84 Q6,84 6,68 L6,22 Q6,6 22,6 Z" />
+    <!-- Minimal clock digits placeholder bars -->
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M42,26 h18 a4,4 0 0 1 0,8 h-18 a4,4 0 0 1 0,-8 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M66,26 h14 a4,4 0 0 1 0,8 h-14 a4,4 0 0 1 0,-8 z" />
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M88,26 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0 z" />
+    <path
+        android:fillColor="#58A6FF"
+        android:pathData="M88,42 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M100,26 h16 a4,4 0 0 1 0,8 h-16 a4,4 0 0 1 0,-8 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M122,26 h16 a4,4 0 0 1 0,8 h-16 a4,4 0 0 1 0,-8 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M42,38 h38 a4,4 0 0 1 0,8 h-38 a4,4 0 0 1 0,-8 z" />
+    <path
+        android:fillColor="#F5F7FA"
+        android:pathData="M100,38 h38 a4,4 0 0 1 0,8 h-38 a4,4 0 0 1 0,-8 z" />
+    <!-- Date bar -->
+    <path
+        android:fillColor="#8FA0B8"
+        android:pathData="M56,60 h68 a3,3 0 0 1 0,6 h-68 a3,3 0 0 1 0,-6 z" />
+</vector>

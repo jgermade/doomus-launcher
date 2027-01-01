@@ -102,6 +102,7 @@ fun DesktopWorkspace(
         pointerRoot: Offset,
     ) -> Unit,
     onDragMove: (Offset) -> Unit,
+    onDragMoveAbsolute: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onWidgetDragEnd: (appWidgetId: Int, movedBeyondSlop: Boolean) -> Unit,
     onDragCancel: () -> Unit,
@@ -118,6 +119,7 @@ fun DesktopWorkspace(
     val currentOnStartDesktopDrag by rememberUpdatedState(onStartDesktopDrag)
     val currentOnStartDesktopWidgetDrag by rememberUpdatedState(onStartDesktopWidgetDrag)
     val currentOnDragMove by rememberUpdatedState(onDragMove)
+    val currentOnDragMoveAbsolute by rememberUpdatedState(onDragMoveAbsolute)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
@@ -237,6 +239,7 @@ fun DesktopWorkspace(
                         currentOnStartDesktopWidgetDrag(idx, widgetId, label, w, h, pos)
                     },
                     onDragMove = { currentOnDragMove(it) },
+                    onDragMoveAbsolute = { currentOnDragMoveAbsolute(it) },
                     onDragEnd = { currentOnDragEnd() },
                     onWidgetDragEnd = { widgetId, moved ->
                         currentOnWidgetDragEnd(widgetId, moved)
@@ -309,6 +312,7 @@ private fun DesktopGridPage(
         pointerRoot: Offset,
     ) -> Unit,
     onDragMove: (Offset) -> Unit,
+    onDragMoveAbsolute: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onWidgetDragEnd: (appWidgetId: Int, movedBeyondSlop: Boolean) -> Unit,
     onDragCancel: () -> Unit,
@@ -467,9 +471,9 @@ private fun DesktopGridPage(
                             widgetHostController = widgetHostController,
                             blockChildTouches = resizingWidgetId != null ||
                                 isPanelInteractive ||
-                                dragSession != null,
+                                (dragSession != null && !isBeingDragged),
                             onStartWidgetDrag = onStartDesktopWidgetDrag,
-                            onDragMove = onDragMove,
+                            onDragMoveAbsolute = onDragMoveAbsolute,
                             onWidgetDragEnd = onWidgetDragEnd,
                             onDragCancel = onDragCancel,
                             fallbackLabel = remember(desktopItem.appWidgetId) {
@@ -536,7 +540,7 @@ private fun DesktopWidgetTile(
         heightCells: Int,
         pointerRoot: Offset,
     ) -> Unit,
-    onDragMove: (Offset) -> Unit,
+    onDragMoveAbsolute: (Offset) -> Unit,
     onWidgetDragEnd: (appWidgetId: Int, movedBeyondSlop: Boolean) -> Unit,
     onDragCancel: () -> Unit,
 ) {
@@ -544,7 +548,7 @@ private fun DesktopWidgetTile(
     val currentGlobalIndex by rememberUpdatedState(globalIndex)
     val currentPlacement by rememberUpdatedState(widget.placement)
     val currentOnStartWidgetDrag by rememberUpdatedState(onStartWidgetDrag)
-    val currentOnDragMove by rememberUpdatedState(onDragMove)
+    val currentOnDragMoveAbsolute by rememberUpdatedState(onDragMoveAbsolute)
     val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
 
@@ -578,9 +582,14 @@ private fun DesktopWidgetTile(
                                 ),
                             )
                         },
-                        onDrag = { change, dragAmount ->
+                        onDrag = { change, _ ->
                             change.consume()
-                            currentOnDragMove(dragAmount)
+                            currentOnDragMoveAbsolute(
+                                Offset(
+                                    tileBounds.left + change.position.x,
+                                    tileBounds.top + change.position.y,
+                                ),
+                            )
                         },
                         onDragEnd = { currentOnWidgetDragEnd(widget.appWidgetId, true) },
                         onDragCancel = { currentOnDragCancel() },
@@ -613,8 +622,8 @@ private fun DesktopWidgetTile(
                 )
             }
 
-            override fun onDragMove(deltaX: Float, deltaY: Float) {
-                currentOnDragMove(Offset(deltaX, deltaY))
+            override fun onDragMoveTo(rootX: Float, rootY: Float) {
+                currentOnDragMoveAbsolute(Offset(rootX, rootY))
             }
 
             override fun onDragEnd(movedBeyondSlop: Boolean) {

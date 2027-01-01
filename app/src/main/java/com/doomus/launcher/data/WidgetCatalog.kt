@@ -48,6 +48,7 @@ data class AppWidgetGroup(
     val appLabel: String,
     val appKey: ComponentKey?,
     val widgets: List<WidgetProviderItem>,
+    val isOwnApp: Boolean = false,
 ) {
     val stableId: String
         get() = "$userSerial/$packageName"
@@ -373,6 +374,7 @@ class WidgetHostController(
             }
         }
 
+        val ownPkg = context.packageName
         grouped.map { (key, widgets) ->
             val (serial, pkg) = key
             val matchingApp = appByPkgAndSerial[key]?.firstOrNull()
@@ -387,9 +389,11 @@ class WidgetHostController(
                 appLabel = appLabel,
                 appKey = matchingApp?.key,
                 widgets = widgets.sortedBy { it.label.lowercase() },
+                isOwnApp = pkg == ownPkg,
             )
         }.sortedWith(
-            compareBy<AppWidgetGroup> { it.appLabel.lowercase() }
+            compareByDescending<AppWidgetGroup> { it.isOwnApp }
+                .thenBy { it.appLabel.lowercase() }
                 .thenBy { it.userSerial },
         )
     }

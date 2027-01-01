@@ -52,6 +52,28 @@ class WidgetSizingTest {
                 grid = grid,
             ),
         )
+
+        // Built-in Doomus Clock (2x1) and Calendar (1x1) resolve identically on pre-API 31 dp fallback.
+        assertEquals(
+            2 to 1,
+            WidgetSizing.defaultSpan(
+                minWidthDp = 110,
+                minHeightDp = 40,
+                targetCellWidth = 0,
+                targetCellHeight = 0,
+                grid = grid,
+            ),
+        )
+        assertEquals(
+            1 to 1,
+            WidgetSizing.defaultSpan(
+                minWidthDp = 40,
+                minHeightDp = 40,
+                targetCellWidth = 0,
+                targetCellHeight = 0,
+                grid = grid,
+            ),
+        )
     }
 
     @Test

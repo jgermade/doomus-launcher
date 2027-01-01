@@ -732,9 +732,8 @@ fun LauncherScreen(
         }
     }
 
-    fun updateDragPointer(delta: Offset) {
+    fun updateDragPointerToRoot(nextPos: Offset) {
         val current = dragSession ?: return
-        val nextPos = current.pointerRoot + delta
         val openGroup = uiState.openGroup
         val now = SystemClock.uptimeMillis()
 
@@ -828,6 +827,11 @@ fun LauncherScreen(
             panelTarget = target,
             dwellState = nextDwell,
         )
+    }
+
+    fun updateDragPointer(delta: Offset) {
+        val current = dragSession ?: return
+        updateDragPointerToRoot(current.pointerRoot + delta)
     }
 
     // Auto-scroll the panel grid smoothly when dragging near its top or bottom edge so items
@@ -1435,6 +1439,7 @@ fun LauncherScreen(
                     )
                 },
                 onDragMove = ::updateDragPointer,
+                onDragMoveAbsolute = ::updateDragPointerToRoot,
                 onDragEnd = ::finishDrag,
                 onWidgetDragEnd = { appWidgetId, movedBeyondSlop ->
                     if (!movedBeyondSlop) {
@@ -1726,7 +1731,7 @@ fun LauncherScreen(
                                 panelState.animateTo(PanelDetent.Closed, panelSnapSpec)
                             }
                         },
-                        onDragMove = ::updateDragPointer,
+                        onDragMoveAbsolute = ::updateDragPointerToRoot,
                         onDragEnd = ::finishDrag,
                         onDragCancel = { dragSession = null },
                         modifier = Modifier

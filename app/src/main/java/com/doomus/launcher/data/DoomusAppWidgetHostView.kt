@@ -18,13 +18,13 @@ import kotlin.math.roundToInt
  * - Normal taps and scrolls pass untouched to the widget's child views.
  * - Holding still for [ViewConfiguration.getLongPressTimeout] claims the gesture, cancels child
  *   pressed states, blocks parent paging/scrolling via [requestDisallowInterceptTouchEvent], and
- *   forwards pointer deltas in root-window coordinates to the Compose drag coordinator.
+ *   forwards absolute pointer coordinates in root-window space to the Compose drag coordinator.
  */
 class DoomusAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     interface GestureListener {
         fun onLongPressStart(rootX: Float, rootY: Float)
-        fun onDragMove(deltaX: Float, deltaY: Float)
+        fun onDragMoveTo(rootX: Float, rootY: Float)
         fun onDragEnd(movedBeyondSlop: Boolean)
         fun onDragCancel()
     }
@@ -39,8 +39,6 @@ class DoomusAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private var movedBeyondSlop = false
     private var downRawX = 0f
     private var downRawY = 0f
-    private var lastRawX = 0f
-    private var lastRawY = 0f
     private val rootWindowLocation = IntArray(2)
 
     private var lastReportedWidthDp = -1
@@ -73,11 +71,12 @@ class DoomusAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (blockChildTouches) {
-            cancelPendingLongPress()
+        if (hasPerformedLongPress) {
+            handleActiveDragEvent(ev)
             return true
         }
-        if (hasPerformedLongPress) {
+        if (blockChildTouches) {
+            cancelPendingLongPress()
             return true
         }
 
@@ -87,8 +86,6 @@ class DoomusAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 movedBeyondSlop = false
                 downRawX = ev.rawX
                 downRawY = ev.rawY
-                lastRawX = ev.rawX
-                lastRawY = ev.rawY
                 cancelPendingLongPress()
                 if (gestureListener != null) {
                     postDelayed(longPressRunnable, longPressTimeoutMs)
@@ -96,8 +93,7 @@ class DoomusAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             }
 
             MotionEvent.ACTION_MOVE -> {
-                val dist = hypot(ev.rawX - downRawX, ev.rawY - downRawY)
-                if (dist > touchSlop) {
+                if (hypot(ev.rawX - downRawX, ev.rawY - downRawY) > touchSlop) {
                     cancelPendingLongPress()
                 }
             }
@@ -112,34 +108,48 @@ class DoomusAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Always prioritize an active long-press drag even if parent recomposes blockChildTouches.
+        if (hasPerformedLongPress) {
+            handleActiveDragEvent(event)
+            return true
+        }
         if (blockChildTouches) {
             return false
         }
-        if (!hasPerformedLongPress) {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_MOVE -> {
-                    if (hypot(event.rawX - downRawX, event.rawY - downRawY) > touchSlop) {
-                        cancelPendingLongPress()
-                    }
-                }
-
-                MotionEvent.ACTION_UP,
-                MotionEvent.ACTION_CANCEL,
-                -> cancelPendingLongPress()
-            }
-            return super.onTouchEvent(event)
-        }
 
         when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val handledBySuper = super.onTouchEvent(event)
+                // Claim ACTION_DOWN when a gesture listener is attached so non-clickable widget
+                // backgrounds still deliver ACTION_MOVE/ACTION_UP for long-press dragging.
+                // HorizontalPager can still intercept horizontal swipes because we do not call
+                // requestDisallowInterceptTouchEvent until long-press actually triggers.
+                return handledBySuper || gestureListener != null
+            }
+
             MotionEvent.ACTION_MOVE -> {
-                val dx = event.rawX - lastRawX
-                val dy = event.rawY - lastRawY
-                lastRawX = event.rawX
-                lastRawY = event.rawY
-                if (!movedBeyondSlop && hypot(event.rawX - downRawX, event.rawY - downRawY) > touchSlop) {
+                if (hypot(event.rawX - downRawX, event.rawY - downRawY) > touchSlop) {
+                    cancelPendingLongPress()
+                }
+            }
+
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+            -> cancelPendingLongPress()
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun handleActiveDragEvent(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                if (!movedBeyondSlop &&
+                    hypot(event.rawX - downRawX, event.rawY - downRawY) > touchSlop
+                ) {
                     movedBeyondSlop = true
                 }
-                gestureListener?.onDragMove(dx, dy)
+                val (rootX, rootY) = rawToRootCoords(event.rawX, event.rawY)
+                gestureListener?.onDragMoveTo(rootX, rootY)
             }
 
             MotionEvent.ACTION_UP -> {
@@ -153,7 +163,6 @@ class DoomusAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 gestureListener?.onDragCancel()
             }
         }
-        return true
     }
 
     override fun cancelLongPress() {

@@ -43,14 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,7 +77,7 @@ fun WidgetPicker(
     listState: LazyListState = rememberLazyListState(),
     onTapWidget: (WidgetProviderItem) -> Unit,
     onStartWidgetDrag: (WidgetProviderItem, Offset) -> Unit,
-    onDragMove: (Offset) -> Unit,
+    onDragMoveAbsolute: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -226,7 +225,7 @@ fun WidgetPicker(
                         key = { it.stableId },
                     ) { group ->
                         val isExpanded = filterQuery.isNotBlank() ||
-                            (expandedGroups[group.stableId] == true)
+                            (expandedGroups[group.stableId] ?: group.isOwnApp)
                         AppWidgetGroupCard(
                             group = group,
                             expanded = isExpanded,
@@ -238,7 +237,7 @@ fun WidgetPicker(
                             },
                             onTapWidget = onTapWidget,
                             onStartWidgetDrag = onStartWidgetDrag,
-                            onDragMove = onDragMove,
+                            onDragMoveAbsolute = onDragMoveAbsolute,
                             onDragEnd = onDragEnd,
                             onDragCancel = onDragCancel,
                         )
@@ -259,7 +258,7 @@ private fun AppWidgetGroupCard(
     onToggleExpand: () -> Unit,
     onTapWidget: (WidgetProviderItem) -> Unit,
     onStartWidgetDrag: (WidgetProviderItem, Offset) -> Unit,
-    onDragMove: (Offset) -> Unit,
+    onDragMoveAbsolute: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
 ) {
@@ -290,8 +289,26 @@ private fun AppWidgetGroupCard(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                )
+                        .background(
+                            if (group.isOwnApp) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (group.isOwnApp) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                            else Color.Transparent,
+                            shape = RoundedCornerShape(10.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = group.appLabel.firstOrNull()?.uppercaseChar()?.toString().orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (group.isOwnApp) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -342,7 +359,7 @@ private fun AppWidgetGroupCard(
                         widgetHostController = widgetHostController,
                         onTap = { onTapWidget(widget) },
                         onStartDrag = { rootPos -> onStartWidgetDrag(widget, rootPos) },
-                        onDragMove = onDragMove,
+                        onDragMoveAbsolute = onDragMoveAbsolute,
                         onDragEnd = onDragEnd,
                         onDragCancel = onDragCancel,
                     )
@@ -358,7 +375,7 @@ private fun WidgetProviderCard(
     widgetHostController: WidgetHostController,
     onTap: () -> Unit,
     onStartDrag: (Offset) -> Unit,
-    onDragMove: (Offset) -> Unit,
+    onDragMoveAbsolute: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
 ) {
@@ -367,10 +384,10 @@ private fun WidgetProviderCard(
     val densityDpi = context.resources.displayMetrics.densityDpi
 
     var previewBitmap by remember(item.stableId) { mutableStateOf<ImageBitmap?>(null) }
-    var cardBounds by remember { mutableStateOf(Rect.Zero) }
+    var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val currentOnStartDrag by rememberUpdatedState(onStartDrag)
-    val currentOnDragMove by rememberUpdatedState(onDragMove)
+    val currentOnDragMoveAbsolute by rememberUpdatedState(onDragMoveAbsolute)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
 
@@ -382,30 +399,37 @@ private fun WidgetProviderCard(
         modifier = Modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords ->
-                cardBounds = coords.boundsInRoot()
+                cardCoords = coords
             }
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0x28141820))
             .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(14.dp))
-            .clickable(onClick = onTap)
             .pointerInput(item.stableId) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { localOffset ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val rootPos = Offset(
-                            x = cardBounds.left + localOffset.x,
-                            y = cardBounds.top + localOffset.y,
-                        )
+                        val coords = cardCoords
+                        val rootPos = if (coords != null && coords.isAttached) {
+                            coords.localToRoot(localOffset)
+                        } else {
+                            localOffset
+                        }
                         currentOnStartDrag(rootPos)
                     },
-                    onDrag = { change, dragAmount ->
+                    onDrag = { change, _ ->
                         change.consume()
-                        currentOnDragMove(dragAmount)
+                        val coords = cardCoords
+                        if (coords != null && coords.isAttached) {
+                            // Convert live pointer position to root coordinates so collapsing the
+                            // panel underneath never injects false vertical deltas.
+                            currentOnDragMoveAbsolute(coords.localToRoot(change.position))
+                        }
                     },
                     onDragEnd = { currentOnDragEnd() },
                     onDragCancel = { currentOnDragCancel() },
                 )
             }
+            .clickable(onClick = onTap)
             .padding(12.dp),
     ) {
         Row(
