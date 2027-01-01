@@ -3,7 +3,6 @@ package com.doomus.launcher.ui
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -177,7 +176,6 @@ fun LauncherScreen(
     val panelCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     val groupCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     var groupCardBounds by remember { mutableStateOf(Rect.Zero) }
-    var desktopDropZoneBounds by remember { mutableStateOf(Rect.Zero) }
     var desktopGridBounds by remember { mutableStateOf(Rect.Zero) }
     var removeZoneBounds by remember { mutableStateOf(Rect.Zero) }
     var screenWidthPx by remember { mutableFloatStateOf(0f) }
@@ -507,10 +505,8 @@ fun LauncherScreen(
             return
         }
 
-        // Case 2: Check "Desktop" transition zone (top bar when panel open/half, or above panel edge).
-        val enteredDesktopZone =
-            (desktopDropZoneBounds != Rect.Zero && desktopDropZoneBounds.contains(nextPos)) ||
-                (currentPanelTopPx > 0f && nextPos.y < currentPanelTopPx - 8f)
+        // Case 2: Check "Desktop" transition zone (dragging above the top edge of the panel).
+        val enteredDesktopZone = currentPanelTopPx > 0f && nextPos.y < currentPanelTopPx
         if (enteredDesktopZone) {
             transitionDragToDesktop(current, nextPos)
             return
@@ -861,6 +857,27 @@ fun LauncherScreen(
             )
         }
 
+        // Plain-text "Move to Desktop" cue floating on the dimmed overlay directly above the panel.
+        val topSpaceHeightDp = with(density) {
+            (currentOffset - statusBarTopPx).coerceAtLeast(0f).toDp()
+        }
+        if (showDesktopDropZone && topSpaceHeightDp > 24.dp) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = statusBarTopDp)
+                    .height(topSpaceHeightDp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.desktop_drop_zone),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.92f),
+                )
+            }
+        }
+
         // Layer 2: Unified Dock + Drawer panel driven by anchoredDraggable.
         Column(
             modifier = Modifier
@@ -902,48 +919,6 @@ fun LauncherScreen(
                         .clip(CircleShape)
                         .background(Color(0x66FFFFFF)),
                 )
-            }
-
-            // "Move to Desktop" transition bar: dragging an item here collapses the panel without releasing.
-            AnimatedVisibility(
-                visible = showDesktopDropZone,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                val zoneColor by animateColorAsState(
-                    targetValue = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                    label = "desktopZoneBg",
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .onGloballyPositioned { coords ->
-                            desktopDropZoneBounds = coords.boundsInRoot()
-                        }
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(zoneColor)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(18.dp),
-                        )
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.desktop_drop_zone),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-
-            if (!showDesktopDropZone) {
-                SideEffect {
-                    desktopDropZoneBounds = Rect.Zero
-                }
             }
 
             when {
@@ -1129,7 +1104,7 @@ fun LauncherScreen(
 
             // Bottom menu (Apps, Widgets, Search) pinned to the reachable bottom edge of the open panel.
             AnimatedVisibility(
-                visible = isPanelOpen && !showDesktopDropZone,
+                visible = isPanelOpen,
                 enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
                 exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
             ) {
@@ -1143,6 +1118,7 @@ fun LauncherScreen(
                     onCloseSearch = controller::closeSearch,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .alpha(if (dragSession != null) 0.35f else 1f)
                         .imePadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
