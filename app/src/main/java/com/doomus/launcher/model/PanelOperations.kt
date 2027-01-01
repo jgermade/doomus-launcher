@@ -4,7 +4,7 @@ import java.util.UUID
 
 object PanelOperations {
 
-    const val DEFAULT_GROUP_NAME = "Group"
+    const val DEFAULT_GROUP_NAME = ""
 
     /**
      * Reconciles persisted [persistedItems] with currently [installedApps].
@@ -207,7 +207,7 @@ object PanelOperations {
     }
 
     /**
-     * Renames [groupId] to [newName] (trimmed; falls back to [DEFAULT_GROUP_NAME] if blank).
+     * Renames [groupId] to [newName] (trimmed; empty string removes the label).
      */
     fun renameGroup(
         items: List<Item>,
@@ -217,7 +217,7 @@ object PanelOperations {
         val groupIndex = items.indexOfFirst { it is Item.Group && it.id == groupId }
         if (groupIndex == -1) return items
         val group = items[groupIndex] as Item.Group
-        val sanitized = newName.trim().ifEmpty { DEFAULT_GROUP_NAME }
+        val sanitized = newName.trim()
         if (group.name == sanitized) return items
 
         val mutable = items.toMutableList()

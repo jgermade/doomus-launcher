@@ -171,8 +171,8 @@ class PanelOperationsTest {
         val renamed = PanelOperations.renameGroup(reordered, "g1", "  Work  ")
         assertEquals("Work", (renamed.first() as Item.Group).name)
 
-        val blankFallback = PanelOperations.renameGroup(renamed, "g1", "   ")
-        assertEquals(PanelOperations.DEFAULT_GROUP_NAME, (blankFallback.first() as Item.Group).name)
+        val blankClearsLabel = PanelOperations.renameGroup(renamed, "g1", "   ")
+        assertEquals("", (blankClearsLabel.first() as Item.Group).name)
     }
 
     @Test

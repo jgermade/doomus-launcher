@@ -83,7 +83,11 @@ object PinnedPanelOperations {
         val drawerComparator = compareBy<Item, String>(String.CASE_INSENSITIVE_ORDER) { item ->
             when (item) {
                 is Item.App -> appsByKey[item.key]?.label ?: item.key.packageName
-                is Item.Group -> item.name
+                is Item.Group -> item.name.ifBlank {
+                    item.apps.firstOrNull()?.let { firstKey ->
+                        appsByKey[firstKey]?.label ?: firstKey.packageName
+                    } ?: item.id
+                }
             }
         }.thenBy { item ->
             when (item) {
@@ -363,14 +367,14 @@ object PinnedPanelOperations {
     }
 
     /**
-     * Renames group [groupId] (pinned or drawer).
+     * Renames group [groupId] (pinned or drawer). Blank names clear the group label.
      */
     fun renameGroup(
         panel: ReconciledPanel,
         groupId: String,
         newName: String,
     ): Pair<List<Item?>, List<Item.Group>> {
-        val sanitized = newName.trim().ifEmpty { DEFAULT_GROUP_NAME }
+        val sanitized = newName.trim()
         val slots = panel.pinnedSlots.toMutableList()
         val drawerGroups = panel.drawerGroups.toMutableList()
 

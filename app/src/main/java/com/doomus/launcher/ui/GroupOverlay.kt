@@ -116,9 +116,7 @@ fun GroupOverlay(
     LaunchedEffect(group.id, editable) {
         if (!editable) return@LaunchedEffect
         snapshotFlow { nameFieldState.text.toString() }.collect { text ->
-            if (text.isNotBlank()) {
-                currentOnRenameGroup(text)
-            }
+            currentOnRenameGroup(text)
         }
     }
 

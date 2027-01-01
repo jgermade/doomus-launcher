@@ -143,4 +143,29 @@ class PinnedPanelOperationsTest {
         assertEquals(Item.App(a.key), panel2.pinnedSlots[0])
         assertEquals(listOf(Item.App(b.key), Item.App(c.key)), panel2.drawerItems)
     }
+
+    @Test
+    fun unnamedDrawerGroups_areAllowedAndSortByFirstAppLabel() {
+        val alpha = info("a", "Alpha")
+        val chrome = info("c", "Chrome")
+        val firefox = info("f", "Firefox")
+        val zeta = info("z", "Zeta")
+
+        val unnamedGroup = Item.Group("g-browsers", "", listOf(chrome.key, firefox.key))
+        val reconciled = PinnedPanelOperations.reconcile(
+            pinnedRows = 1,
+            pinnedSlots = listOf(null, null, null, null),
+            drawerGroups = listOf(unnamedGroup),
+            installedApps = listOf(zeta, firefox, alpha, chrome),
+        )
+
+        assertEquals(
+            listOf(Item.App(alpha.key), unnamedGroup, Item.App(zeta.key)),
+            reconciled.drawerItems,
+        )
+
+        // Clearing an existing group's name persists as empty string.
+        val (_, clearedGroups) = PinnedPanelOperations.renameGroup(reconciled, "g-browsers", "   ")
+        assertEquals("", clearedGroups.first().name)
+    }
 }
