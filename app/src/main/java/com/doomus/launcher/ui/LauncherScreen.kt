@@ -123,6 +123,8 @@ import com.doomus.launcher.model.DragHoverTarget
 import com.doomus.launcher.model.DragTargetResolver
 import com.doomus.launcher.model.HoverDwellState
 import com.doomus.launcher.model.Item
+import com.doomus.launcher.model.PanelSnapDetent
+import com.doomus.launcher.model.PanelSnapPhysics
 import com.doomus.launcher.model.Placement
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -160,10 +162,32 @@ fun LauncherScreen(
     val panelSnapSpec = remember {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = 220f,
         )
     }
-    // Snap strictly to the closest detent to the release offset (ignoring flick velocity).
+    var openAnchorPx by remember { mutableFloatStateOf(0f) }
+    var halfAnchorPx by remember { mutableFloatStateOf(0f) }
+    var closedAnchorPx by remember { mutableFloatStateOf(0f) }
+
+    fun resolveDetentForRelease(offset: Float, velocity: Float): PanelDetent {
+        return when (
+            PanelSnapPhysics.resolveTargetDetent(
+                currentOffsetPx = offset,
+                velocityPxPerSec = velocity,
+                openOffsetPx = openAnchorPx,
+                halfOffsetPx = halfAnchorPx,
+                closedOffsetPx = closedAnchorPx,
+                density = density.density,
+            )
+        ) {
+            PanelSnapDetent.Open -> PanelDetent.Open
+            PanelSnapDetent.Half -> PanelDetent.Half
+            PanelSnapDetent.Closed -> PanelDetent.Closed
+        }
+    }
+
+    // Inertia-aware snap: stationary release settles gently to closest detent; release in motion
+    // preserves finger momentum into the next detent (or glides straight to Open/Closed on a fast flick).
     val flingBehavior = remember(panelState, panelSnapSpec) {
         object : TargetedFlingBehavior {
             override suspend fun ScrollScope.performFling(
@@ -172,15 +196,23 @@ fun LauncherScreen(
             ): Float {
                 val startOffset = panelState.offset
                 if (startOffset.isNaN()) return 0f
-                val targetDetent = panelState.anchors.closestAnchor(startOffset) ?: return 0f
+                val targetDetent = resolveDetentForRelease(startOffset, initialVelocity)
                 val targetOffset = panelState.anchors.positionOf(targetDetent)
                 if (targetOffset.isNaN()) return 0f
+
+                // Preserve release momentum only when it moves toward the chosen target.
+                val movingTowardTarget = (targetOffset - startOffset) * initialVelocity > 0f
+                val effectiveVelocity = if (movingTowardTarget) {
+                    initialVelocity.coerceIn(-4500f, 4500f)
+                } else {
+                    0f
+                }
 
                 var previous = startOffset
                 animate(
                     initialValue = startOffset,
                     targetValue = targetOffset,
-                    initialVelocity = 0f,
+                    initialVelocity = effectiveVelocity,
                     animationSpec = panelSnapSpec,
                 ) { value, _ ->
                     val delta = value - previous
@@ -732,6 +764,9 @@ fun LauncherScreen(
         val currentOffset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
         SideEffect {
             panelState.updateAnchors(anchors)
+            openAnchorPx = openOffsetPx
+            halfAnchorPx = halfOffsetPx
+            closedAnchorPx = closedOffsetPx
             screenWidthPx = maxWidthPx
             currentPanelTopPx = currentOffset
         }
@@ -754,30 +789,34 @@ fun LauncherScreen(
             (openProgress > 0.15f) &&
             (uiState.openGroupRef == null || dragSession?.hideOriginGroupVisual == true)
 
-        // Progressive wallpaper blur behind the transparent launcher window (Android 12+ / API 31+).
-        val targetWallpaperBlurPx = (48f * halfProgress).roundToInt()
+        // Single unified progress driving dark scrim, desktop icon blur, and wallpaper blur in 1:1 sync.
+        val overlayProgress = maxOf(
+            halfProgress,
+            if (showDesktopDropZone) 1f else 0f,
+        ).coerceIn(0f, 1f)
+
+        // Synchronously update window behind-blur radius on Android 12+ (API 31+) in lockstep with
+        // the overlay scrim. FLAG_BLUR_BEHIND is enabled permanently via values-v31/themes.xml so
+        // SurfaceFlinger keeps the blur layer active without dropping frames mid-gesture.
+        val targetWallpaperBlurPx = (64f * overlayProgress).roundToInt()
         var lastAppliedBlurPx by remember { mutableIntStateOf(-1) }
         val activity = context as? Activity
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activity != null) {
-            LaunchedEffect(targetWallpaperBlurPx) {
-                if (targetWallpaperBlurPx == lastAppliedBlurPx) return@LaunchedEffect
-                lastAppliedBlurPx = targetWallpaperBlurPx
-                val window = activity.window
-                val attrs = window.attributes
-                attrs.blurBehindRadius = targetWallpaperBlurPx
-                if (targetWallpaperBlurPx > 0) {
+            SideEffect {
+                if (targetWallpaperBlurPx != lastAppliedBlurPx) {
+                    lastAppliedBlurPx = targetWallpaperBlurPx
+                    val window = activity.window
+                    val attrs = window.attributes
                     attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                } else {
-                    attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                    attrs.blurBehindRadius = targetWallpaperBlurPx
+                    window.attributes = attrs
                 }
-                window.attributes = attrs
             }
             DisposableEffect(activity) {
                 onDispose {
                     val window = activity.window
                     val attrs = window.attributes
                     attrs.blurBehindRadius = 0
-                    attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
                     window.attributes = attrs
                 }
             }
@@ -832,9 +871,28 @@ fun LauncherScreen(
                             (available.y > 0f && gridAtTop && offset < closedOffsetPx - 0.5f)
 
                     if (shouldSettlePanel) {
-                        val nearest = panelState.anchors.closestAnchor(offset)
-                        if (nearest != null) {
-                            panelState.animateTo(nearest, panelSnapSpec)
+                        val targetDetent = resolveDetentForRelease(offset, available.y)
+                        val targetOffset = panelState.anchors.positionOf(targetDetent)
+                        if (!targetOffset.isNaN()) {
+                            val movingTowardTarget = (targetOffset - offset) * available.y > 0f
+                            val effectiveVelocity = if (movingTowardTarget) {
+                                available.y.coerceIn(-4500f, 4500f)
+                            } else {
+                                0f
+                            }
+                            panelState.anchoredDrag(targetDetent) { anchorsForDrag, latestTarget ->
+                                val dest = anchorsForDrag.positionOf(latestTarget)
+                                if (!dest.isNaN()) {
+                                    animate(
+                                        initialValue = panelState.offset.takeIf { !it.isNaN() } ?: offset,
+                                        targetValue = dest,
+                                        initialVelocity = effectiveVelocity,
+                                        animationSpec = panelSnapSpec,
+                                    ) { value, velocity ->
+                                        dragTo(value, velocity)
+                                    }
+                                }
+                            }
                         }
                         return available
                     }
@@ -889,8 +947,8 @@ fun LauncherScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (halfProgress > 0.01f) {
-                        Modifier.blur(radius = 16.dp * halfProgress)
+                    if (overlayProgress > 0.01f) {
+                        Modifier.blur(radius = 18.dp * overlayProgress)
                     } else {
                         Modifier
                     },
@@ -927,13 +985,10 @@ fun LauncherScreen(
                 ),
         )
 
-        // Progressive dimmed overlay ramping smoothly from Closed (dock) to Half (and staying active through Open).
+        // Progressive dimmed overlay tied 1:1 to overlayProgress (in lockstep with wallpaper & desktop blur).
         // Tapping the visible top space above the open drawer collapses it back to the dock;
         // dragging vertically continues driving the panel smoothly.
-        val overlayAlpha = maxOf(
-            0.56f * halfProgress,
-            if (showDesktopDropZone) 0.64f else 0f,
-        )
+        val overlayAlpha = (0.56f * overlayProgress) + (if (showDesktopDropZone) 0.08f else 0f)
         if (overlayAlpha > 0.01f) {
             Box(
                 modifier = Modifier
