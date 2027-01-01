@@ -110,7 +110,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val PANEL_COLUMNS = 4
-private val CLOSED_CONTENT_HEIGHT = 96.dp
+private val CLOSED_CONTENT_HEIGHT = 118.dp
 private val HALF_CONTENT_HEIGHT = 312.dp
 private val OPEN_TOP_MIN_CLEARANCE = 96.dp
 private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
@@ -714,7 +714,6 @@ fun LauncherScreen(
             1f
         }
         val isPanelOpen = panelState.targetValue == PanelDetent.Open || openProgress > 0.7f
-        val showDockLabels = openProgress > 0.12f
         val drawerRowsAlpha = ((openProgress - 0.03f) / 0.15f).coerceIn(0f, 1f)
         val showDesktopDropZone = dragSession != null &&
             !isDesktopDrag &&
@@ -1062,7 +1061,7 @@ fun LauncherScreen(
                                 isBeingDragged = isDragged,
                                 isReorderTarget = isReorderTarget,
                                 isGroupArmed = isGroupArmed,
-                                showLabel = if (isDockRow) showDockLabels else true,
+                                showLabel = true,
                                 modifier = Modifier
                                     .alpha(rowAlpha)
                                     .onGloballyPositioned { coords ->
