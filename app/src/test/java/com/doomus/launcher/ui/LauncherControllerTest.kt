@@ -16,7 +16,6 @@ import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
 import com.doomus.launcher.model.PackageUserKey
 import com.doomus.launcher.model.Placement
-import com.doomus.launcher.model.ThemeMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -477,28 +476,28 @@ class LauncherControllerTest {
         assertEquals(4, initial.pinnedSlots.size)
 
         controller.updateAppearance {
-            it.withThemeMode(ThemeMode.Light).copy(
-                gridColumns = 5,
-                iconSizeDp = 46,
-                labelSizeSp = 11,
-                accentColor = 0xFF34D399L,
-                panelAlpha = 0.65f,
-                overlayAlpha = 0.40f,
-                overlayBlurDp = 12f,
-                largeDockWithoutLabels = true,
-            )
+            it.withPanelBgColor(0xFFF4F6FAL)
+                .withOverlayBgColor(0xFFF0F4FAL)
+                .withWidgetBgColor(0xE6F4F6FAL)
+                .copy(
+                    gridColumns = 5,
+                    iconSizeDp = 46,
+                    labelSizeSp = 11,
+                    accentColor = 0xFF34D399L,
+                    panelAlpha = 0.65f,
+                    overlayAlpha = 0.40f,
+                    overlayBlurDp = 12f,
+                    largeDockWithoutLabels = true,
+                )
         }
         runCurrent()
         val updated = controller.uiState.first { it.appearance.gridColumns == 5 }
-        assertEquals(ThemeMode.Light, updated.appearance.themeMode)
-        assertEquals(
-            AppearanceSettings.DEFAULT_LIGHT_PANEL_BG_COLOR,
-            updated.appearance.effectivePanelBgColor(isDarkTheme = false),
-        )
-        assertEquals(
-            AppearanceSettings.DEFAULT_LIGHT_OVERLAY_BG_COLOR,
-            updated.appearance.effectiveOverlayBgColor(isDarkTheme = false),
-        )
+        assertEquals(0xFFF4F6FAL, updated.appearance.panelBgColor)
+        assertEquals(AppearanceSettings.DEFAULT_DARK_TEXT_COLOR, updated.appearance.panelTextColor)
+        assertEquals(0xFFF0F4FAL, updated.appearance.overlayBgColor)
+        assertEquals(AppearanceSettings.DEFAULT_DARK_TEXT_COLOR, updated.appearance.overlayTextColor)
+        assertEquals(0xE6F4F6FAL, updated.appearance.widgetBgColor)
+        assertEquals(AppearanceSettings.DEFAULT_DARK_TEXT_COLOR, updated.appearance.widgetTextColor)
         assertEquals(5, updated.desktopGrid.columns)
         assertEquals(5, updated.pinnedSlots.size)
         assertEquals(46, updated.appearance.iconSizeDp)
@@ -512,7 +511,10 @@ class LauncherControllerTest {
         controller.resetAppearance()
         runCurrent()
         val reset = controller.uiState.first { it.appearance.gridColumns == 4 }
-        assertEquals(ThemeMode.Dark, reset.appearance.themeMode)
+        assertEquals(AppearanceSettings.DEFAULT_PANEL_BG_COLOR, reset.appearance.panelBgColor)
+        assertEquals(AppearanceSettings.DEFAULT_PANEL_TEXT_COLOR, reset.appearance.panelTextColor)
+        assertEquals(AppearanceSettings.DEFAULT_WIDGET_BG_COLOR, reset.appearance.widgetBgColor)
+        assertEquals(AppearanceSettings.DEFAULT_WIDGET_TEXT_COLOR, reset.appearance.widgetTextColor)
         assertEquals(4, reset.desktopGrid.columns)
         assertEquals(4, reset.pinnedSlots.size)
 

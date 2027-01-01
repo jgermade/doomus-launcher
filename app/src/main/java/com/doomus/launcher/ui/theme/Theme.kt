@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.doomus.launcher.model.AppearanceSettings
 
 @Immutable
@@ -119,35 +120,48 @@ val LocalDoomusColors = staticCompositionLocalOf { DarkDoomusColors }
 @Composable
 fun DoomusTheme(
     accentColor: Color = Color(AppearanceSettings.DEFAULT_ACCENT_COLOR),
-    darkTheme: Boolean = true,
+    panelBgColor: Color = Color(AppearanceSettings.DEFAULT_PANEL_BG_COLOR),
+    panelTextColor: Color = Color(AppearanceSettings.DEFAULT_PANEL_TEXT_COLOR),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = remember(accentColor, darkTheme) {
-        if (darkTheme) {
+    val isDarkSurface = remember(panelBgColor) { panelBgColor.luminance() < 0.5f }
+    val secondaryTextColor = remember(panelTextColor) { panelTextColor.copy(alpha = 0.72f) }
+
+    val colorScheme = remember(accentColor, panelBgColor, panelTextColor, isDarkSurface) {
+        if (isDarkSurface) {
             darkColorScheme(
                 primary = accentColor,
                 onPrimary = Color(0xFF0A1929),
-                surface = Color(0xCC16181D),
-                onSurface = Color(0xFFE6EDF3),
+                surface = panelBgColor.copy(alpha = 0.94f),
+                onSurface = panelTextColor,
                 surfaceVariant = Color(0x99262A33),
-                onSurfaceVariant = Color(0xFFB3BDC9),
+                onSurfaceVariant = secondaryTextColor,
                 background = Color.Transparent,
-                onBackground = Color(0xFFE6EDF3),
+                onBackground = panelTextColor,
             )
         } else {
             lightColorScheme(
                 primary = accentColor,
                 onPrimary = Color.White,
-                surface = Color(0xEEF4F6FA),
-                onSurface = Color(0xFF141821),
+                surface = panelBgColor.copy(alpha = 0.94f),
+                onSurface = panelTextColor,
                 surfaceVariant = Color(0xFFE2E8F0),
-                onSurfaceVariant = Color(0xFF525D70),
+                onSurfaceVariant = secondaryTextColor,
                 background = Color.Transparent,
-                onBackground = Color(0xFF141821),
+                onBackground = panelTextColor,
             )
         }
     }
-    val doomusColors = if (darkTheme) DarkDoomusColors else LightDoomusColors
+
+    val doomusColors = remember(panelBgColor, isDarkSurface) {
+        val base = if (isDarkSurface) DarkDoomusColors else LightDoomusColors
+        base.copy(
+            popupBg = panelBgColor.copy(alpha = 0.96f),
+            dragGhostBg = panelBgColor.copy(alpha = 0.85f),
+            widgetDragGhostBg = panelBgColor.copy(alpha = 0.90f),
+            notificationDotBorder = panelBgColor.copy(alpha = 1f),
+        )
+    }
 
     CompositionLocalProvider(LocalDoomusColors provides doomusColors) {
         MaterialTheme(

@@ -57,7 +57,6 @@ import com.doomus.launcher.data.IconPackInfo
 import com.doomus.launcher.data.IconPackManager
 import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.GeneralSettings
-import com.doomus.launcher.model.ThemeMode
 import com.doomus.launcher.ui.theme.LocalDoomusColors
 import kotlin.math.roundToInt
 
@@ -250,54 +249,6 @@ fun SettingsPanel(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // 0. Theme (Dark / Light / System)
-                    item(key = "appearance-theme") {
-                        SettingsGroupCard(title = stringResource(R.string.appearance_group_theme)) {
-                            val options = listOf(
-                                ThemeMode.Dark to stringResource(R.string.appearance_theme_dark),
-                                ThemeMode.Light to stringResource(R.string.appearance_theme_light),
-                                ThemeMode.System to stringResource(R.string.appearance_theme_system),
-                            )
-                            val doomusColors = LocalDoomusColors.current
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                for ((mode, label) in options) {
-                                    val selected = appearance.themeMode == mode
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(
-                                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                                                else doomusColors.chipUnselectedBg,
-                                            )
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (selected) MaterialTheme.colorScheme.primary
-                                                else Color.Transparent,
-                                                shape = RoundedCornerShape(12.dp),
-                                            )
-                                            .clickable {
-                                                onUpdateAppearance { it.withThemeMode(mode) }
-                                            }
-                                            .padding(vertical = 9.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
                     // 1. Sizes
                     item(key = "appearance-sizes") {
                         SettingsGroupCard(title = stringResource(R.string.appearance_group_sizes)) {
@@ -438,28 +389,12 @@ fun SettingsPanel(
                         }
                     }
 
-                    // 3. Colors (accent + drawer & overlay background)
+                    // 3. Colors (accent + drawer, overlay & widget background/text)
                     item(key = "appearance-colors") {
-                        val isDark = LocalDoomusColors.current.isDark
-                        val accentPresets = if (isDark) {
-                            AppearanceSettings.ACCENT_COLOR_PRESETS
-                        } else {
-                            AppearanceSettings.LIGHT_ACCENT_COLOR_PRESETS
-                        }
-                        val panelPresets = if (isDark) {
-                            AppearanceSettings.PANEL_COLOR_PRESETS
-                        } else {
-                            AppearanceSettings.LIGHT_PANEL_COLOR_PRESETS
-                        }
-                        val overlayPresets = if (isDark) {
-                            AppearanceSettings.OVERLAY_COLOR_PRESETS
-                        } else {
-                            AppearanceSettings.LIGHT_OVERLAY_COLOR_PRESETS
-                        }
                         SettingsGroupCard(title = stringResource(R.string.appearance_group_colors)) {
                             ColorSwatchRow(
                                 label = stringResource(R.string.appearance_accent_color),
-                                presets = accentPresets,
+                                presets = AppearanceSettings.ACCENT_COLOR_PRESETS,
                                 selectedColor = appearance.accentColor,
                                 onSelectColor = { color ->
                                     onUpdateAppearance { it.copy(accentColor = color) }
@@ -470,10 +405,21 @@ fun SettingsPanel(
 
                             ColorSwatchRow(
                                 label = stringResource(R.string.appearance_drawer_bg),
-                                presets = panelPresets,
-                                selectedColor = appearance.effectivePanelBgColor(isDark),
+                                presets = AppearanceSettings.PANEL_COLOR_PRESETS,
+                                selectedColor = appearance.panelBgColor,
                                 onSelectColor = { color ->
-                                    onUpdateAppearance { it.copy(panelBgColor = color) }
+                                    onUpdateAppearance { it.withPanelBgColor(color) }
+                                },
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            ColorSwatchRow(
+                                label = stringResource(R.string.appearance_drawer_text),
+                                presets = AppearanceSettings.TEXT_COLOR_PRESETS,
+                                selectedColor = appearance.panelTextColor,
+                                onSelectColor = { color ->
+                                    onUpdateAppearance { it.copy(panelTextColor = color) }
                                 },
                             )
 
@@ -481,10 +427,43 @@ fun SettingsPanel(
 
                             ColorSwatchRow(
                                 label = stringResource(R.string.appearance_overlay_bg),
-                                presets = overlayPresets,
-                                selectedColor = appearance.effectiveOverlayBgColor(isDark),
+                                presets = AppearanceSettings.OVERLAY_COLOR_PRESETS,
+                                selectedColor = appearance.overlayBgColor,
                                 onSelectColor = { color ->
-                                    onUpdateAppearance { it.copy(overlayBgColor = color) }
+                                    onUpdateAppearance { it.withOverlayBgColor(color) }
+                                },
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            ColorSwatchRow(
+                                label = stringResource(R.string.appearance_overlay_text),
+                                presets = AppearanceSettings.TEXT_COLOR_PRESETS,
+                                selectedColor = appearance.overlayTextColor,
+                                onSelectColor = { color ->
+                                    onUpdateAppearance { it.copy(overlayTextColor = color) }
+                                },
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            ColorSwatchRow(
+                                label = stringResource(R.string.appearance_widget_bg),
+                                presets = AppearanceSettings.WIDGET_BG_COLOR_PRESETS,
+                                selectedColor = appearance.widgetBgColor,
+                                onSelectColor = { color ->
+                                    onUpdateAppearance { it.withWidgetBgColor(color) }
+                                },
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            ColorSwatchRow(
+                                label = stringResource(R.string.appearance_widget_text),
+                                presets = AppearanceSettings.TEXT_COLOR_PRESETS,
+                                selectedColor = appearance.widgetTextColor,
+                                onSelectColor = { color ->
+                                    onUpdateAppearance { it.copy(widgetTextColor = color) }
                                 },
                             )
                         }
@@ -859,6 +838,7 @@ private fun ColorSwatchRow(
             val doomusColors = LocalDoomusColors.current
             for (preset in presets) {
                 val selected = preset == selectedColor
+                val isTransparent = ((preset ushr 24) and 0xFFL) == 0L
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -871,9 +851,22 @@ private fun ColorSwatchRow(
                         )
                         .padding(3.dp)
                         .clip(CircleShape)
-                        .background(Color(preset))
+                        .background(if (isTransparent) doomusColors.subtleBg else Color(preset))
                         .clickable { onSelectColor(preset) },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isTransparent) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawLine(
+                                color = doomusColors.danger,
+                                start = Offset(size.width * 0.22f, size.height * 0.78f),
+                                end = Offset(size.width * 0.78f, size.height * 0.22f),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -11,6 +11,8 @@ import com.doomus.launcher.data.LauncherIconLoader
 import com.doomus.launcher.data.LayoutRepository
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.ui.LauncherController
+import com.doomus.launcher.widgets.DoomusWidgetStyle
+import com.doomus.launcher.widgets.DoomusWidgetStyleConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +78,21 @@ class DoomusApplication : Application() {
                     if (changed) {
                         iconCache.clear()
                     }
+                }
+        }
+
+        applicationScope.launch {
+            layoutRepository.layout
+                .map { layout ->
+                    DoomusWidgetStyleConfig(
+                        bgColor = layout.appearance.widgetBgColor,
+                        textColor = layout.appearance.widgetTextColor,
+                        accentColor = layout.appearance.accentColor,
+                    )
+                }
+                .distinctUntilChanged()
+                .collect { style ->
+                    DoomusWidgetStyle.writeAndRefresh(this@DoomusApplication, style)
                 }
         }
     }

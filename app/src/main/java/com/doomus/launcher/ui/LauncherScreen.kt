@@ -1655,13 +1655,9 @@ fun LauncherScreen(
         val doomusColors = LocalDoomusColors.current
         val overlayAlpha = (appearance.overlayAlpha * overlayProgress) +
             (if (showDesktopDropZone) 0.08f else 0f)
-        val overlayBgColor = Color(appearance.effectiveOverlayBgColor(doomusColors.isDark))
+        val overlayBgColor = Color(appearance.overlayBgColor)
         val isLightOverlay = overlayBgColor.luminance() > 0.5f && appearance.overlayAlpha >= 0.25f
-        val overlayTextColor = if (isLightOverlay) {
-            Color(0xFF141821).copy(alpha = 0.88f)
-        } else {
-            Color.White.copy(alpha = 0.92f)
-        }
+        val overlayTextColor = Color(appearance.overlayTextColor).copy(alpha = 0.92f)
         val overlayBlurRadius = appearance.overlayBlurDp.dp * overlayProgress
         val effectivePanelDetent = targetOverlayDetent ?: panelState.currentValue
         val isPanelExpanded = effectivePanelDetent != PanelDetent.Closed
@@ -1999,7 +1995,7 @@ fun LauncherScreen(
         }
 
         // Layer 3: Unified panel sheet; slides horizontally into Settings (including bottom bar).
-        val panelBgColor = Color(appearance.effectivePanelBgColor(doomusColors.isDark))
+        val panelBgColor = Color(appearance.panelBgColor)
         val panelBgAlpha = (appearance.panelAlpha * (0.88f + 0.12f * openProgress)).coerceIn(0.10f, 1f)
         Column(
             modifier = Modifier

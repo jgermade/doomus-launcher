@@ -16,6 +16,7 @@ class DoomusMinimalClockWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        val style = DoomusWidgetStyle.read(context)
         val openClockIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -31,6 +32,11 @@ class DoomusMinimalClockWidgetProvider : AppWidgetProvider() {
                 context.packageName,
                 R.layout.widget_doomus_clock_minimal,
             ).apply {
+                DoomusWidgetStyle.applyCardBackground(this, style.bgColor)
+                setTextColor(
+                    R.id.clock_minimal_time,
+                    DoomusWidgetStyle.primaryTextArgb(style.textColor),
+                )
                 setOnClickPendingIntent(R.id.clock_minimal_widget_root, pendingIntent)
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)

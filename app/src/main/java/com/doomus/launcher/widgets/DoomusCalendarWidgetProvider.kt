@@ -15,6 +15,7 @@ class DoomusCalendarWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        val style = DoomusWidgetStyle.read(context)
         val openCalendarIntent = Intent.makeMainSelectorActivity(
             Intent.ACTION_MAIN,
             Intent.CATEGORY_APP_CALENDAR,
@@ -30,6 +31,16 @@ class DoomusCalendarWidgetProvider : AppWidgetProvider() {
 
         for (appWidgetId in appWidgetIds) {
             val views = RemoteViews(context.packageName, R.layout.widget_doomus_calendar).apply {
+                DoomusWidgetStyle.applyCardBackground(this, style.bgColor)
+                DoomusWidgetStyle.applyCalendarHeader(this, style.accentColor)
+                setTextColor(
+                    R.id.calendar_day_number,
+                    DoomusWidgetStyle.primaryTextArgb(style.textColor),
+                )
+                setTextColor(
+                    R.id.calendar_weekday,
+                    DoomusWidgetStyle.secondaryTextArgb(style.textColor),
+                )
                 setOnClickPendingIntent(R.id.calendar_widget_root, pendingIntent)
             }
             appWidgetManager.updateAppWidget(appWidgetId, views)
