@@ -64,9 +64,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.model.AppInfo
@@ -84,6 +87,8 @@ fun GroupOverlay(
     dragSession: DragSession?,
     anchorCenterRoot: Offset? = null,
     editable: Boolean = true,
+    iconSize: Dp = 50.dp,
+    labelSize: TextUnit = 11.sp,
     onCardBoundsChanged: (Rect) -> Unit,
     onCellBoundsChanged: (Int, CellBounds) -> Unit,
     onAppClick: (ComponentKey) -> Unit,
@@ -341,12 +346,12 @@ fun GroupOverlay(
                                 contentDescription = label,
                                 iconCache = iconCache,
                                 cacheVersion = cacheVersion,
-                                size = 50.dp,
+                                size = iconSize,
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

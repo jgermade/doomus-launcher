@@ -59,4 +59,29 @@ class LauncherModelsTest {
 
         assertEquals(original, decoded)
     }
+
+    @Test
+    fun appearanceSettings_clampsBoundsAndRoundTripsThroughJson() {
+        val raw = AppearanceSettings(
+            gridColumns = 9,
+            iconSizeDp = 12,
+            labelSizeSp = 40,
+            panelBgColor = 0xFF1E2430L,
+            panelAlpha = 0.01f,
+            overlayBgColor = 0xFF0A1628L,
+            overlayAlpha = 2.5f,
+            overlayBlurDp = -5f,
+        )
+        val clamped = raw.clamped()
+        assertEquals(AppearanceSettings.MAX_GRID_COLUMNS, clamped.gridColumns)
+        assertEquals(AppearanceSettings.MIN_ICON_SIZE_DP, clamped.iconSizeDp)
+        assertEquals(AppearanceSettings.MAX_LABEL_SIZE_SP, clamped.labelSizeSp)
+        assertEquals(AppearanceSettings.MIN_PANEL_ALPHA, clamped.panelAlpha, 0.001f)
+        assertEquals(AppearanceSettings.MAX_OVERLAY_ALPHA, clamped.overlayAlpha, 0.001f)
+        assertEquals(AppearanceSettings.MIN_OVERLAY_BLUR_DP, clamped.overlayBlurDp, 0.001f)
+
+        val layout = LauncherLayout(appearance = clamped)
+        val decoded = json.decodeFromString<LauncherLayout>(json.encodeToString(layout))
+        assertEquals(clamped, decoded.appearance)
+    }
 }

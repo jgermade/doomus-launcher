@@ -34,7 +34,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.ComponentKey
@@ -86,6 +88,7 @@ fun GroupIconPreview(
     modifier: Modifier = Modifier,
 ) {
     val previewApps = remember(group.apps) { group.apps.take(4) }
+    val miniIconSize = ((size - 16.dp) / 2).coerceAtLeast(12.dp)
     val borderColor by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primary else Color(0x33FFFFFF),
         label = "groupBorder",
@@ -115,10 +118,10 @@ fun GroupIconPreview(
                                 contentDescription = null,
                                 iconCache = iconCache,
                                 cacheVersion = cacheVersion,
-                                size = 18.dp,
+                                size = miniIconSize,
                             )
                         } else {
-                            Spacer(modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(miniIconSize))
                         }
                     }
                 }
@@ -137,6 +140,8 @@ fun PanelItemTile(
     isReorderTarget: Boolean,
     isGroupArmed: Boolean,
     showLabel: Boolean = true,
+    iconSize: Dp = 52.dp,
+    labelSize: TextUnit = 12.sp,
     modifier: Modifier = Modifier,
 ) {
     val scale by animateFloatAsState(
@@ -190,14 +195,14 @@ fun PanelItemTile(
                     contentDescription = label,
                     iconCache = iconCache,
                     cacheVersion = cacheVersion,
-                    size = 52.dp,
+                    size = iconSize,
                 )
 
                 is Item.Group -> GroupIconPreview(
                     group = item,
                     iconCache = iconCache,
                     cacheVersion = cacheVersion,
-                    size = 52.dp,
+                    size = iconSize,
                     highlighted = isGroupArmed,
                 )
             }
@@ -207,7 +212,7 @@ fun PanelItemTile(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -222,6 +227,8 @@ fun EmptyPinnedSlotTile(
     isDragging: Boolean,
     isDropTarget: Boolean,
     showSubtleOutline: Boolean,
+    iconSize: Dp = 52.dp,
+    labelSize: TextUnit = 12.sp,
     modifier: Modifier = Modifier,
 ) {
     val borderColor by animateColorAsState(
@@ -253,7 +260,7 @@ fun EmptyPinnedSlotTile(
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .size(iconSize)
                 .clip(RoundedCornerShape(16.dp))
                 .background(fillColor)
                 .border(
@@ -266,7 +273,7 @@ fun EmptyPinnedSlotTile(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = labelSize),
             maxLines = 1,
         )
     }

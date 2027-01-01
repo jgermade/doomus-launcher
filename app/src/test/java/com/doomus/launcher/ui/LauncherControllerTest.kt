@@ -444,4 +444,61 @@ class LauncherControllerTest {
         assertEquals(1, controller.firstFreePinnedSlot())
         assertEquals(listOf(Item.App(settings.key)), afterPin.drawerItems)
     }
+
+    @Test
+    fun appearanceSettings_updatesGridColumnsColorsTransparencyAndPersists() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val alpha = app("a", "Alpha")
+        val appRepo = AppRepository(
+            appSource = FakeAppSource(listOf(alpha)),
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+        )
+        val layoutRepo = LayoutRepository(
+            DataStoreFactory.create(
+                serializer = LauncherLayoutSerializer,
+                corruptionHandler = ReplaceFileCorruptionHandler { LauncherLayout() },
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("appearance_controller_layout.json") },
+            ),
+        )
+        val controller = LauncherController(
+            appRepository = appRepo,
+            layoutRepository = layoutRepo,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        val initial = controller.uiState.first { it.drawerItems.size == 1 }
+        assertEquals(4, initial.desktopGrid.columns)
+        assertEquals(4, initial.pinnedSlots.size)
+
+        controller.updateAppearance {
+            it.copy(
+                gridColumns = 5,
+                iconSizeDp = 46,
+                labelSizeSp = 11,
+                panelBgColor = 0xFF0E1A2BL,
+                panelAlpha = 0.65f,
+                overlayBgColor = 0xFF101522L,
+                overlayAlpha = 0.40f,
+                overlayBlurDp = 12f,
+            )
+        }
+        runCurrent()
+        val updated = controller.uiState.first { it.appearance.gridColumns == 5 }
+        assertEquals(5, updated.desktopGrid.columns)
+        assertEquals(5, updated.pinnedSlots.size)
+        assertEquals(46, updated.appearance.iconSizeDp)
+        assertEquals(0xFF0E1A2BL, updated.appearance.panelBgColor)
+        assertEquals(0.65f, updated.appearance.panelAlpha, 0.001f)
+        assertEquals(0.40f, updated.appearance.overlayAlpha, 0.001f)
+        assertEquals(12f, updated.appearance.overlayBlurDp, 0.001f)
+        assertEquals(updated.appearance, layoutRepo.layout.first().appearance)
+
+        controller.resetAppearance()
+        runCurrent()
+        val reset = controller.uiState.first { it.appearance.gridColumns == 4 }
+        assertEquals(4, reset.desktopGrid.columns)
+        assertEquals(4, reset.pinnedSlots.size)
+    }
 }

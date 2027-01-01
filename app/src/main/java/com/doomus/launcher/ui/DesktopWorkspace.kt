@@ -53,7 +53,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.doomus.launcher.R
 import com.doomus.launcher.data.DoomusAppWidgetHostView
@@ -66,8 +68,8 @@ import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.Placement
 
-// Matches the panel grid pitch (PanelItemTile ~90dp + 6dp spacing) so desktop & drawer cells are identical.
-private val DESKTOP_ROW_HEIGHT = 96.dp
+// Vertical spacing added to icon size so desktop & drawer cells keep identical pitch.
+private val DESKTOP_CELL_CHROME_HEIGHT = 44.dp
 private val DESKTOP_CELL_SPACING = 6.dp
 
 @Composable
@@ -76,6 +78,8 @@ fun DesktopWorkspace(
     pageCount: Int,
     desktopItems: List<DesktopItem>,
     desktopGrid: DesktopGridConfig,
+    iconSize: Dp = 52.dp,
+    labelSize: TextUnit = 12.sp,
     appsByKey: Map<ComponentKey, AppInfo>,
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
@@ -175,7 +179,8 @@ fun DesktopWorkspace(
             }
         }
 
-        // Measure available vertical space to fit whole drawer-sized rows (96.dp each).
+        // Measure available vertical space to fit whole drawer-sized rows.
+        val rowHeight = iconSize + DESKTOP_CELL_CHROME_HEIGHT
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -183,12 +188,12 @@ fun DesktopWorkspace(
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val measuredRows = (maxHeight / DESKTOP_ROW_HEIGHT).toInt().coerceAtLeast(4)
+            val measuredRows = (maxHeight / rowHeight).toInt().coerceAtLeast(4)
             SideEffect {
                 onDesktopRowsMeasured(measuredRows)
             }
             val effectiveRows = desktopGrid.rows
-            val gridHeight = DESKTOP_ROW_HEIGHT * effectiveRows
+            val gridHeight = rowHeight * effectiveRows
 
             // Multi-page cell-based desktop pager sized to exact whole drawer-sized rows so
             // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
@@ -207,8 +212,10 @@ fun DesktopWorkspace(
                     pageIndex = pageIndex,
                     desktopItems = desktopItems,
                     desktopGrid = desktopGrid,
-                    cellHeight = DESKTOP_ROW_HEIGHT,
+                    cellHeight = rowHeight,
                     desktopCellSpacing = DESKTOP_CELL_SPACING,
+                    iconSize = iconSize,
+                    labelSize = labelSize,
                     appsByKey = appsByKey,
                     iconCache = iconCache,
                     cacheVersion = cacheVersion,
@@ -279,6 +286,8 @@ private fun DesktopGridPage(
     desktopGrid: DesktopGridConfig,
     cellHeight: Dp,
     desktopCellSpacing: Dp,
+    iconSize: Dp,
+    labelSize: TextUnit,
     appsByKey: Map<ComponentKey, AppInfo>,
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
@@ -407,6 +416,8 @@ private fun DesktopGridPage(
                             isBeingDragged = false,
                             isReorderTarget = false,
                             isGroupArmed = false,
+                            iconSize = iconSize,
+                            labelSize = labelSize,
                             modifier = Modifier
                                 .clickable(enabled = dragSession == null && resizingWidgetId == null) {
                                     when (val target = desktopItem.item) {

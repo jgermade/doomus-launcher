@@ -7,6 +7,7 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
+import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
@@ -82,6 +83,13 @@ class LayoutRepository(
     suspend fun updateDesktopItems(transform: (List<DesktopItem>) -> List<DesktopItem>) {
         dataStore.updateData { current ->
             current.copy(desktopItems = transform(current.desktopItems))
+        }
+    }
+
+    suspend fun setAppearance(appearance: AppearanceSettings) {
+        val clamped = appearance.clamped()
+        dataStore.updateData { current ->
+            current.copy(appearance = clamped)
         }
     }
 

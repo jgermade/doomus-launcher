@@ -4,6 +4,7 @@ import com.doomus.launcher.data.AppRepository
 import com.doomus.launcher.data.LayoutRepository
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.AppShortcutItem
+import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
@@ -53,6 +54,7 @@ data class LauncherUiState(
     val activeProfile: AppProfileFilter = AppProfileFilter.Personal,
     val desktopItems: List<DesktopItem> = emptyList(),
     val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
+    val appearance: AppearanceSettings = AppearanceSettings(),
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val searchResults: List<AppInfo> = emptyList(),
@@ -124,12 +126,15 @@ class LauncherController(
         val appsByKey = installedApps.associateBy { it.key }
         val hasWorkProfile = installedApps.any { it.key.userSerial != personalSerial }
         val effectiveProfile = if (hasWorkProfile) controls.activeProfile else AppProfileFilter.Personal
+        val appearance = layout.appearance.clamped()
+        val effectiveGrid = currentGrid.copy(columns = appearance.gridColumns)
 
         val reconciled = PinnedPanelOperations.reconcile(
             pinnedRows = layout.pinnedRows,
             pinnedSlots = layout.pinnedSlots,
             drawerGroups = layout.drawerGroups,
             installedApps = installedApps,
+            columns = appearance.gridColumns,
         )
         val visibleDrawerItems = if (!hasWorkProfile) {
             reconciled.drawerItems
@@ -177,7 +182,8 @@ class LauncherController(
             hasWorkProfile = hasWorkProfile,
             activeProfile = effectiveProfile,
             desktopItems = reconciledDesktop,
-            desktopGrid = currentGrid,
+            desktopGrid = effectiveGrid,
+            appearance = appearance,
             searchQuery = controls.searchQuery,
             isSearchActive = controls.isSearchActive,
             searchResults = filtered,
@@ -279,7 +285,8 @@ class LauncherController(
 
     fun setPinnedRows(newRows: Int) {
         val current = uiState.value.reconciledPanel
-        val (clampedRows, updated) = PinnedPanelOperations.resizePinnedRows(current, newRows)
+        val cols = uiState.value.appearance.gridColumns
+        val (clampedRows, updated) = PinnedPanelOperations.resizePinnedRows(current, newRows, cols)
         if (clampedRows == current.pinnedRows &&
             updated.first == current.pinnedSlots &&
             updated.second == current.drawerGroups
@@ -287,6 +294,19 @@ class LauncherController(
             return
         }
         persistPinned(clampedRows, updated.first, updated.second)
+    }
+
+    fun updateAppearance(transform: (AppearanceSettings) -> AppearanceSettings) {
+        val current = uiState.value.appearance
+        val next = transform(current).clamped()
+        if (next == current) return
+        scope.launch {
+            layoutRepository.setAppearance(next)
+        }
+    }
+
+    fun resetAppearance() {
+        updateAppearance { AppearanceSettings() }
     }
 
     fun moveOrSwapPinned(fromSlot: Int, toSlot: Int) {
@@ -422,25 +442,25 @@ class LauncherController(
 
     fun addDesktopShortcut(item: Item, desiredPlacement: Placement) {
         mutateDesktop { items ->
-            DesktopOperations.addShortcut(items, item, desiredPlacement, desktopGridFlow.value)
+            DesktopOperations.addShortcut(items, item, desiredPlacement, uiState.value.desktopGrid)
         }
     }
 
     fun addDesktopWidget(appWidgetId: Int, desiredPlacement: Placement) {
         mutateDesktop { items ->
-            DesktopOperations.addWidget(items, appWidgetId, desiredPlacement, desktopGridFlow.value)
+            DesktopOperations.addWidget(items, appWidgetId, desiredPlacement, uiState.value.desktopGrid)
         }
     }
 
     fun moveDesktopItem(index: Int, desiredPlacement: Placement) {
         mutateDesktop { items ->
-            DesktopOperations.moveItem(items, index, desiredPlacement, desktopGridFlow.value)
+            DesktopOperations.moveItem(items, index, desiredPlacement, uiState.value.desktopGrid)
         }
     }
 
     fun resizeDesktopWidget(index: Int, newPlacement: Placement) {
         mutateDesktop { items ->
-            DesktopOperations.resizeItem(items, index, newPlacement, desktopGridFlow.value)
+            DesktopOperations.resizeItem(items, index, newPlacement, uiState.value.desktopGrid)
         }
     }
 

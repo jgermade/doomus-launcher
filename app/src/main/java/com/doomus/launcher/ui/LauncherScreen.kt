@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -101,6 +102,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -115,9 +117,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
@@ -139,9 +143,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val PANEL_COLUMNS = PinnedPanelOperations.DEFAULT_COLUMNS
-private val CLOSED_CONTENT_HEIGHT = 118.dp
-private val PINNED_ROW_STEP_HEIGHT = 96.dp
 private val DIVIDER_HEIGHT = 28.dp
 private val OPEN_TOP_MIN_CLEARANCE = 96.dp
 private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
@@ -188,10 +189,23 @@ fun LauncherScreen(
     }
     val gridState = rememberLazyGridState()
     val widgetListState = rememberLazyListState()
+    val settingsListState = rememberLazyListState()
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
     var pendingScrollToPage by remember { mutableStateOf<Int?>(null) }
     var appContextMenu by remember { mutableStateOf<AppContextMenuState?>(null) }
     var contextMenuFingerDown by remember { mutableStateOf(false) }
+    var isSettingsOpen by remember { mutableStateOf(false) }
+    var settingsSection by remember { mutableStateOf(SettingsSection.Home) }
+
+    val flipAngle by animateFloatAsState(
+        targetValue = if (isSettingsOpen) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.84f,
+            stiffness = 260f,
+        ),
+        label = "drawerFlipAngle",
+    )
+    val showingSettingsBackFace = flipAngle > 90f
     val panelSnapSpec = remember {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -470,9 +484,13 @@ fun LauncherScreen(
         }
     }
 
-    // Reset dock scroll, search, and tab once the panel is closed AND no drag is active.
+    // Reset dock scroll, search, settings flip, and tab once the panel is closed AND no drag is active.
     LaunchedEffect(panelState.currentValue, dragSession == null) {
         if (panelState.currentValue == PanelDetent.Closed && dragSession == null) {
+            if (isSettingsOpen) {
+                isSettingsOpen = false
+                settingsSection = SettingsSection.Home
+            }
             if (uiState.isSearchActive || uiState.searchQuery.isNotEmpty()) {
                 controller.closeSearch()
             }
@@ -510,12 +528,19 @@ fun LauncherScreen(
         }
     }
 
-    // Intercept system back press: context menu -> resize -> group -> search -> collapse panel -> page 0.
+    // Intercept system back press: context menu -> settings -> resize -> group -> search -> collapse panel -> page 0.
     BackHandler(enabled = true) {
         when {
             appContextMenu != null -> {
                 appContextMenu = null
                 contextMenuFingerDown = false
+            }
+            isSettingsOpen -> {
+                if (settingsSection != SettingsSection.Home) {
+                    settingsSection = SettingsSection.Home
+                } else {
+                    isSettingsOpen = false
+                }
             }
             resizingWidgetId != null -> resizingWidgetId = null
             uiState.openGroupRef != null -> controller.closeGroup()
@@ -1031,6 +1056,13 @@ fun LauncherScreen(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
     ) {
+        val appearance = uiState.appearance
+        val panelColumns = appearance.gridColumns
+        val iconSizeDp = appearance.iconSizeDp.dp
+        val labelSizeSp = appearance.labelSizeSp.sp
+        val rowStepHeightDp = iconSizeDp + 44.dp
+        val closedContentHeightDp = iconSizeDp + 66.dp
+
         val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val statusBarTopPx = with(density) { statusBarTopDp.toPx() }
         val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1038,7 +1070,7 @@ fun LauncherScreen(
         val maxHeightPx = with(density) { maxHeight.toPx() }
         val maxWidthPx = with(density) { maxWidth.toPx() }
 
-        val closedHeightPx = with(density) { CLOSED_CONTENT_HEIGHT.toPx() } + navBarBottomPx
+        val closedHeightPx = with(density) { closedContentHeightDp.toPx() } + navBarBottomPx
 
         // Leave breathing space at the top when Open, but expand all the way to the status bar
         // during Search mode so results have maximum room above the keyboard.
@@ -1046,7 +1078,7 @@ fun LauncherScreen(
             statusBarTopPx + with(density) { OPEN_TOP_MIN_CLEARANCE.toPx() },
             maxHeightPx * OPEN_TOP_HEIGHT_FRACTION,
         ).coerceAtMost((maxHeightPx - closedHeightPx).coerceAtLeast(0f))
-        val targetOpenOffsetPx = if (uiState.isSearchActive) {
+        val targetOpenOffsetPx = if (uiState.isSearchActive && !isSettingsOpen) {
             statusBarTopPx
         } else {
             defaultOpenOffsetPx
@@ -1060,7 +1092,7 @@ fun LauncherScreen(
 
         // Half detent height tracks pinnedRows dynamically (only active when pinnedRows >= 2).
         val desiredHalfHeightPx = with(density) {
-            (20.dp + 4.dp + (PINNED_ROW_STEP_HEIGHT * uiState.pinnedRows) + DIVIDER_HEIGHT + 8.dp).toPx()
+            (20.dp + 4.dp + (rowStepHeightDp * uiState.pinnedRows) + DIVIDER_HEIGHT + 8.dp).toPx()
         } + navBarBottomPx
         val halfOffsetPx = (maxHeightPx - desiredHalfHeightPx)
             .coerceIn(openOffsetPx + with(density) { 48.dp.toPx() }, closedOffsetPx)
@@ -1129,12 +1161,13 @@ fun LauncherScreen(
         ).coerceIn(0f, 1f)
 
         // Synchronously update window behind-blur radius on Android 12+ (API 31+) in lockstep with
-        // the overlay scrim. Quantized in 4px steps (exact 0 and 64 endpoints) so fast inertia
-        // flings never flood WindowManager IPC while remaining visually smooth.
+        // the overlay scrim. Quantized in 4px steps so fast inertia flings never flood IPC while
+        // respecting the user's configured blur strength.
+        val maxWallpaperBlurPx = (appearance.overlayBlurDp * 3.55f).roundToInt().coerceIn(0, 108)
         val targetWallpaperBlurPx = when {
-            overlayProgress <= 0.01f -> 0
-            overlayProgress >= 0.99f -> 64
-            else -> ((64f * overlayProgress) / 4f).roundToInt() * 4
+            maxWallpaperBlurPx <= 0 || overlayProgress <= 0.01f -> 0
+            overlayProgress >= 0.99f -> maxWallpaperBlurPx
+            else -> ((maxWallpaperBlurPx * overlayProgress) / 4f).roundToInt() * 4
         }
         var lastAppliedBlurPx by remember { mutableIntStateOf(-1) }
         val activity = context as? Activity
@@ -1161,21 +1194,26 @@ fun LauncherScreen(
 
         // Coordinate vertical scroll between the panel sheet and the active inner list/grid.
         val currentActiveTab by rememberUpdatedState(uiState.activeTab)
+        val currentSettingsOpen by rememberUpdatedState(isSettingsOpen)
         val nestedScrollConnection = remember(
             panelState,
             gridState,
             widgetListState,
+            settingsListState,
             openOffsetPx,
             closedOffsetPx,
         ) {
-            fun isInnerScrollAtTop(): Boolean =
-                if (currentActiveTab == PanelTab.Widgets) {
+            fun isInnerScrollAtTop(): Boolean = when {
+                currentSettingsOpen ->
+                    settingsListState.firstVisibleItemIndex == 0 &&
+                        settingsListState.firstVisibleItemScrollOffset == 0
+                currentActiveTab == PanelTab.Widgets ->
                     widgetListState.firstVisibleItemIndex == 0 &&
                         widgetListState.firstVisibleItemScrollOffset == 0
-                } else {
+                else ->
                     gridState.firstVisibleItemIndex == 0 &&
                         gridState.firstVisibleItemScrollOffset == 0
-                }
+            }
 
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -1262,7 +1300,10 @@ fun LauncherScreen(
                 panelState.currentValue == PanelDetent.Closed &&
                 openProgress < 0.02f,
         )
-        val overlayAlpha = (0.56f * overlayProgress) + (if (showDesktopDropZone) 0.08f else 0f)
+        val overlayAlpha = (appearance.overlayAlpha * overlayProgress) +
+            (if (showDesktopDropZone) 0.08f else 0f)
+        val overlayBgColor = Color(appearance.overlayBgColor)
+        val overlayBlurRadius = appearance.overlayBlurDp.dp * overlayProgress
 
         Box(
             modifier = Modifier
@@ -1282,6 +1323,8 @@ fun LauncherScreen(
                 pageCount = pageCount,
                 desktopItems = uiState.desktopItems,
                 desktopGrid = uiState.desktopGrid,
+                iconSize = iconSizeDp,
+                labelSize = labelSizeSp,
                 appsByKey = uiState.appsByKey,
                 iconCache = iconCache,
                 cacheVersion = cacheVersion,
@@ -1361,7 +1404,7 @@ fun LauncherScreen(
                 onDismissWidgetResize = { resizingWidgetId = null },
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(radius = 18.dp * overlayProgress)
+                    .blur(radius = overlayBlurRadius)
                     .pointerInput(notificationPullDownPx) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -1384,15 +1427,15 @@ fun LauncherScreen(
                     }
                     .padding(
                         top = statusBarTopDp,
-                        bottom = CLOSED_CONTENT_HEIGHT + navBarBottomDp,
+                        bottom = closedContentHeightDp + navBarBottomDp,
                     ),
             )
 
-            // Always-mounted visual scrim tied 1:1 to overlayProgress.
+            // Always-mounted visual scrim tied 1:1 to overlayProgress and user appearance color/opacity.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = overlayAlpha)),
+                    .background(overlayBgColor.copy(alpha = overlayAlpha)),
             )
 
             // Tap-to-close hit target only in the visible top area when settled open/half.
@@ -1416,7 +1459,8 @@ fun LauncherScreen(
             }
         }
 
-        // Plain-text "Move to Desktop" cue floating on the dimmed overlay directly above the panel.
+        // Top space above the open drawer: either "Move to Desktop" cue during drag, or the
+        // top-right hamburger icon to flip the drawer into Settings.
         val topSpaceHeightDp = with(density) {
             (currentOffset - statusBarTopPx).coerceAtLeast(0f).toDp()
         }
@@ -1435,16 +1479,76 @@ fun LauncherScreen(
                     color = Color.White.copy(alpha = 0.92f),
                 )
             }
+        } else if (
+            !uiState.isSearchActive &&
+            dragSession == null &&
+            uiState.openGroupRef == null &&
+            topSpaceHeightDp > 40.dp &&
+            openProgress > 0.6f
+        ) {
+            val hamburgerAlpha = ((openProgress - 0.6f) / 0.35f).coerceIn(0f, 1f)
+            val menuDesc = stringResource(
+                if (isSettingsOpen) R.string.settings_close_description
+                else R.string.settings_open_description,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = statusBarTopDp, end = 16.dp)
+                    .height(topSpaceHeightDp)
+                    .alpha(hamburgerAlpha),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isSettingsOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                            else Color(0x28FFFFFF),
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isSettingsOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            else Color(0x33FFFFFF),
+                            shape = CircleShape,
+                        )
+                        .clickable {
+                            appContextMenu = null
+                            contextMenuFingerDown = false
+                            if (isSettingsOpen) {
+                                isSettingsOpen = false
+                            } else {
+                                settingsSection = SettingsSection.Home
+                                isSettingsOpen = true
+                            }
+                        }
+                        .semantics { contentDescription = menuDesc },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    HamburgerMenuIcon(
+                        isSettingsOpen = isSettingsOpen,
+                        color = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
 
-        // Layer 3: Unified Pinned Zone + Draggable Divider + Alphabetical Drawer panel.
+        // Layer 3: Flippable panel sheet (Front = Dock + Drawer + Widgets; Back = Settings).
+        val panelBgColor = Color(appearance.panelBgColor)
+        val panelBgAlpha = (appearance.panelAlpha * (0.88f + 0.12f * openProgress)).coerceIn(0.10f, 1f)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(panelSheetHeightDp)
                 .offset { IntOffset(0, currentOffset.roundToInt()) }
+                .graphicsLayer {
+                    rotationY = flipAngle
+                    cameraDistance = 16f * this.density
+                }
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(Color(0xFF14171F).copy(alpha = 0.80f + 0.16f * openProgress))
+                .background(panelBgColor.copy(alpha = panelBgAlpha))
                 .nestedScroll(nestedScrollConnection)
                 .anchoredDraggable(
                     state = panelState,
@@ -1454,6 +1558,47 @@ fun LauncherScreen(
                 )
                 .padding(bottom = navBarBottomDp),
         ) {
+            if (showingSettingsBackFace) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f },
+                ) {
+                    // Drag handle pill on back face too so the user can still pull down to close.
+                    val handleDescription = stringResource(R.string.drag_handle_description)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
+                            }
+                            .padding(top = 10.dp, bottom = 6.dp)
+                            .semantics { contentDescription = handleDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x66FFFFFF)),
+                        )
+                    }
+
+                    SettingsPanel(
+                        section = settingsSection,
+                        appearance = appearance,
+                        listState = settingsListState,
+                        onSelectSection = { settingsSection = it },
+                        onUpdateAppearance = controller::updateAppearance,
+                        onResetAppearance = controller::resetAppearance,
+                        onClose = { isSettingsOpen = false },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
+                }
+            } else {
             // Drag handle pill
             val handleDescription = stringResource(R.string.drag_handle_description)
             Box(
@@ -1564,7 +1709,7 @@ fun LauncherScreen(
                         }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(PANEL_COLUMNS),
+                            columns = GridCells.Fixed(panelColumns),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
@@ -1587,6 +1732,8 @@ fun LauncherScreen(
                                     isBeingDragged = false,
                                     isReorderTarget = false,
                                     isGroupArmed = false,
+                                    iconSize = iconSizeDp,
+                                    labelSize = labelSizeSp,
                                     modifier = Modifier
                                         .onGloballyPositioned { coords ->
                                             searchTileBounds = coords.boundsInRoot()
@@ -1625,10 +1772,11 @@ fun LauncherScreen(
                     val panelTarget = dragSession?.panelTarget ?: PanelDropTarget.None
                     val currentPinnedExtraAlpha by rememberUpdatedState(pinnedExtraAlpha)
                     val currentAlphabeticalAlpha by rememberUpdatedState(alphabeticalDrawerAlpha)
+                    val currentPanelColumns by rememberUpdatedState(panelColumns)
 
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Fixed(PANEL_COLUMNS),
+                        columns = GridCells.Fixed(panelColumns),
                         userScrollEnabled = dragSession == null &&
                             appContextMenu == null &&
                             openProgress > 0.25f,
@@ -1654,7 +1802,7 @@ fun LauncherScreen(
                                         if (hitPinned != null) {
                                             val slotIdx = hitPinned.index
                                             val slotInteractive =
-                                                slotIdx < PANEL_COLUMNS || currentPinnedExtraAlpha > 0.2f
+                                                slotIdx < currentPanelColumns || currentPinnedExtraAlpha > 0.2f
                                             val slotItem = uiState.pinnedSlots.getOrNull(slotIdx)
                                             if (slotInteractive && slotItem != null) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1790,7 +1938,7 @@ fun LauncherScreen(
                             items = uiState.pinnedSlots,
                             key = { slotIndex, _ -> "pinned-slot-$slotIndex" },
                         ) { slotIndex, slotItem ->
-                            val isDockRow = slotIndex < PANEL_COLUMNS
+                            val isDockRow = slotIndex < panelColumns
                             val slotAlpha = if (isDockRow) 1f else pinnedExtraAlpha
                             val slotInteractive = isDockRow || pinnedExtraAlpha > 0.2f
 
@@ -1814,6 +1962,8 @@ fun LauncherScreen(
                                     isDragging = isDraggingInPanel,
                                     isDropTarget = isDropTarget,
                                     showSubtleOutline = false,
+                                    iconSize = iconSizeDp,
+                                    labelSize = labelSizeSp,
                                     modifier = Modifier
                                         .alpha(slotAlpha)
                                         .onGloballyPositioned { coords ->
@@ -1843,6 +1993,8 @@ fun LauncherScreen(
                                     isReorderTarget = !isDragged && isDropTarget,
                                     isGroupArmed = isGroupArmed,
                                     showLabel = true,
+                                    iconSize = iconSizeDp,
+                                    labelSize = labelSizeSp,
                                     modifier = Modifier
                                         .alpha(slotAlpha)
                                         .onGloballyPositioned { coords ->
@@ -1874,10 +2026,11 @@ fun LauncherScreen(
                         // Section 2: Draggable horizontal divider (resizes pinnedRows 1..4)
                         item(
                             key = "pinned-divider",
-                            span = { GridItemSpan(PANEL_COLUMNS) },
+                            span = { GridItemSpan(panelColumns) },
                         ) {
                             DraggablePinnedDivider(
                                 pinnedRows = uiState.pinnedRows,
+                                rowStepHeight = rowStepHeightDp,
                                 enabled = dragSession == null && openProgress > 0.25f,
                                 highlightUnpin = isDraggingInPanel && panelTarget == PanelDropTarget.UnpinToDrawer,
                                 onResizeRows = controller::setPinnedRows,
@@ -1890,7 +2043,7 @@ fun LauncherScreen(
                         if (uiState.drawerItems.isEmpty() && uiState.pinnedSlots.all { it == null }) {
                             item(
                                 key = "empty-apps",
-                                span = { GridItemSpan(PANEL_COLUMNS) },
+                                span = { GridItemSpan(panelColumns) },
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -1936,6 +2089,8 @@ fun LauncherScreen(
                                     isReorderTarget = false,
                                     isGroupArmed = isGroupArmed,
                                     showLabel = true,
+                                    iconSize = iconSizeDp,
+                                    labelSize = labelSizeSp,
                                     modifier = Modifier
                                         .alpha(alphabeticalDrawerAlpha)
                                         .onGloballyPositioned { coords ->
@@ -1985,6 +2140,7 @@ fun LauncherScreen(
                     .imePadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
+            }
         }
 
         // Layer 4: Open group overlay anchored directly over the tapped/hovered group icon.
@@ -1998,6 +2154,8 @@ fun LauncherScreen(
                 dragSession = dragSession,
                 anchorCenterRoot = openGroupAnchorRoot,
                 editable = uiState.isOpenGroupEditable,
+                iconSize = iconSizeDp,
+                labelSize = labelSizeSp,
                 onCardBoundsChanged = { groupCardBounds = it },
                 onCellBoundsChanged = { idx, bounds -> groupCellBounds[idx] = bounds },
                 onAppClick = { key ->
@@ -2116,6 +2274,7 @@ fun LauncherScreen(
 @Composable
 private fun DraggablePinnedDivider(
     pinnedRows: Int,
+    rowStepHeight: Dp,
     enabled: Boolean,
     highlightUnpin: Boolean,
     onResizeRows: (Int) -> Unit,
@@ -2124,7 +2283,7 @@ private fun DraggablePinnedDivider(
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val stepPx = with(density) { PINNED_ROW_STEP_HEIGHT.toPx() }
+    val stepPx = with(density) { rowStepHeight.toPx() }
     val currentRows by rememberUpdatedState(pinnedRows)
     val currentOnResizeRows by rememberUpdatedState(onResizeRows)
     var isDraggingDivider by remember { mutableStateOf(false) }
