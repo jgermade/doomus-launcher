@@ -1295,8 +1295,6 @@ fun LauncherScreen(
         }
 
         // Layer 3: Unified Pinned Zone + Draggable Divider + Alphabetical Drawer panel.
-        val dockAllEmpty = uiState.pinnedSlots.take(PANEL_COLUMNS).all { it == null }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1522,7 +1520,7 @@ fun LauncherScreen(
                                 EmptyPinnedSlotTile(
                                     isDragging = isDraggingInPanel,
                                     isDropTarget = isDropTarget,
-                                    showSubtleOutline = dockAllEmpty || openProgress > 0.15f,
+                                    showSubtleOutline = false,
                                     modifier = Modifier
                                         .alpha(slotAlpha)
                                         .onGloballyPositioned { coords ->
