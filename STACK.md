@@ -7,7 +7,7 @@ Read alongside [`AGENTS.md`](./AGENTS.md). Where they conflict, this file wins f
 
 - **Language:** Kotlin (2.1.x)
 - **UI:** Jetpack Compose + Material 3 (Edge-to-edge)
-- **Android SDK:** `compileSdk = 35`, `targetSdk = 35`, `minSdk = 29` (Android 10)
+- **Android SDK:** `compileSdk = 36`, `targetSdk = 36`, `minSdk = 29` (Android 10)
 - **Application ID / root package:** `com.doomus.launcher`
 - **Build system:** Gradle Wrapper (Kotlin DSL + Version Catalog in `gradle/libs.versions.toml`), JDK 17
 - **App discovery & launch:** `android.content.pm.LauncherApps` + `LauncherApps.Callback`
@@ -46,7 +46,7 @@ Run from the repository root before considering any task done:
 Environment requirements for local builds:
 
 - `JAVA_HOME` pointing to JDK 17 (e.g. `/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`)
-- `ANDROID_HOME` (or `sdk.dir` in git-ignored `local.properties`) pointing to an Android SDK with `platforms;android-35` and `build-tools;35.0.0`
+- `ANDROID_HOME` (or `sdk.dir` in git-ignored `local.properties`) pointing to an Android SDK with `platforms;android-36` and `build-tools;36.0.0`
 
 ## Permissions & security invariants
 
