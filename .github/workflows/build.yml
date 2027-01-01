@@ -1,0 +1,103 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref/SHA to check out
+        required: false
+        type: string
+        default: ""
+      release_build:
+        description: Build signed release APK and AAB instead of debug APK
+        required: false
+        type: boolean
+        default: false
+      artifact_tag:
+        description: Version label used for staged release filenames and artifact name
+        required: false
+        type: string
+        default: ""
+    outputs:
+      artifact_name:
+        description: Name of the uploaded workflow artifact
+        value: ${{ jobs.build.outputs.artifact_name }}
+
+jobs:
+  build:
+    if: >-
+      github.event_name != 'push' ||
+      github.ref == 'refs/heads/main' ||
+      contains(github.event.head_commit.message, '[ci:build]')
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_name: ${{ steps.stage.outputs.artifact_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build debug APK
+        if: ${{ !inputs.release_build }}
+        run: ./gradlew assembleDebug
+
+      - name: Decode release keystore
+        if: ${{ inputs.release_build }}
+        env:
+          DOOMUS_KEYSTORE_BASE64: ${{ secrets.DOOMUS_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$DOOMUS_KEYSTORE_BASE64" ]; then
+            echo "Missing DOOMUS_KEYSTORE_BASE64 secret" >&2
+            exit 1
+          fi
+          printf '%s' "$DOOMUS_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$RUNNER_TEMP/doomus-release.jks"
+
+      - name: Build signed release APK and AAB
+        if: ${{ inputs.release_build }}
+        env:
+          DOOMUS_KEYSTORE_FILE: ${{ runner.temp }}/doomus-release.jks
+          DOOMUS_KEYSTORE_PASSWORD: ${{ secrets.DOOMUS_KEYSTORE_PASSWORD }}
+          DOOMUS_KEY_ALIAS: ${{ secrets.DOOMUS_KEY_ALIAS }}
+        run: ./gradlew assembleRelease bundleRelease
+
+      - name: Clean up decoded keystore
+        if: ${{ always() && inputs.release_build }}
+        run: rm -f "$RUNNER_TEMP/doomus-release.jks"
+
+      - name: Stage build artifacts
+        id: stage
+        run: |
+          mkdir -p dist
+          if [ "${{ inputs.release_build }}" = "true" ]; then
+            TAG="${{ inputs.artifact_tag }}"
+            cp app/build/outputs/apk/release/app-release.apk "dist/doomus-launcher-${TAG}.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "dist/doomus-launcher-${TAG}.aab"
+            (cd dist && sha256sum "doomus-launcher-${TAG}.apk" "doomus-launcher-${TAG}.aab" > SHA256SUMS.txt)
+            echo "artifact_name=doomus-launcher-${TAG}" >> "$GITHUB_OUTPUT"
+          else
+            SHORT_SHA="${GITHUB_SHA::7}"
+            cp app/build/outputs/apk/debug/app-debug.apk "dist/doomus-launcher-debug-${SHORT_SHA}.apk"
+            echo "artifact_name=doomus-launcher-debug-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.stage.outputs.artifact_name }}
+          path: dist/*
