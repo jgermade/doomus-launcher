@@ -171,4 +171,38 @@ class DesktopOperationsTest {
         )
         assertEquals(Placement(page = 0, x = 2, y = 3, width = 2, height = 2), multi)
     }
+
+    @Test
+    fun addWidgetAndResizeItem_handlesOverflowAcrossPagesAndCollisionChecks() {
+        val fullPageZero = listOf<DesktopItem>(
+            DesktopItem.Widget(appWidgetId = 1, placement = Placement(0, 0, 0, 4, 5)),
+        )
+
+        // Page 0 is completely full -> addWidget overflows cleanly onto page 1.
+        val withSecond = DesktopOperations.addWidget(
+            items = fullPageZero,
+            appWidgetId = 2,
+            desiredPlacement = Placement(0, 0, 0, 2, 2),
+            grid = grid,
+        )
+        assertEquals(2, withSecond.size)
+        assertEquals(Placement(1, 0, 0, 2, 2), withSecond[1].placement)
+
+        // Resize widget 2 from 2x2 to 3x2 -> allowed.
+        val resized = DesktopOperations.resizeItem(
+            items = withSecond,
+            index = 1,
+            newPlacement = Placement(1, 0, 0, 3, 2),
+            grid = grid,
+        )
+        assertEquals(Placement(1, 0, 0, 3, 2), resized[1].placement)
+
+        // Reconcile with validWidgetIds drops orphaned widget #2 while keeping #1.
+        val pruned = DesktopOperations.reconcileDesktopItems(
+            desktopItems = resized,
+            installedApps = emptyList(),
+            validWidgetIds = setOf(1),
+        )
+        assertEquals(listOf(fullPageZero.first()), pruned)
+    }
 }

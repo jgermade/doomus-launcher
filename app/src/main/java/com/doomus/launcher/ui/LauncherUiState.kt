@@ -88,6 +88,7 @@ class LauncherController(
     private val layoutRepository: LayoutRepository,
     private val scope: CoroutineScope,
     initialDesktopGrid: DesktopGridConfig = DesktopGridConfig(),
+    private val onWidgetDeleted: (Int) -> Unit = {},
 ) {
     private val searchQuery = MutableStateFlow("")
     private val isSearchActive = MutableStateFlow(false)
@@ -403,15 +404,61 @@ class LauncherController(
         }
     }
 
+    fun addDesktopWidget(appWidgetId: Int, desiredPlacement: Placement) {
+        mutateDesktop { items ->
+            DesktopOperations.addWidget(items, appWidgetId, desiredPlacement, desktopGridFlow.value)
+        }
+    }
+
     fun moveDesktopItem(index: Int, desiredPlacement: Placement) {
         mutateDesktop { items ->
             DesktopOperations.moveItem(items, index, desiredPlacement, desktopGridFlow.value)
         }
     }
 
+    fun resizeDesktopWidget(index: Int, newPlacement: Placement) {
+        mutateDesktop { items ->
+            DesktopOperations.resizeItem(items, index, newPlacement, desktopGridFlow.value)
+        }
+    }
+
     fun removeDesktopItem(index: Int) {
+        val removed = uiState.value.desktopItems.getOrNull(index)
         mutateDesktop { items ->
             DesktopOperations.removeItem(items, index)
+        }
+        if (removed is DesktopItem.Widget) {
+            onWidgetDeleted(removed.appWidgetId)
+        }
+    }
+
+    fun removeDesktopWidgetById(appWidgetId: Int) {
+        val index = uiState.value.desktopItems.indexOfFirst {
+            it is DesktopItem.Widget && it.appWidgetId == appWidgetId
+        }
+        if (index >= 0) {
+            removeDesktopItem(index)
+        } else {
+            onWidgetDeleted(appWidgetId)
+        }
+    }
+
+    fun pruneInvalidWidgets(validWidgetIds: Set<Int>) {
+        val current = uiState.value.desktopItems
+        val invalidWidgets = current.filterIsInstance<DesktopItem.Widget>()
+            .filter { it.appWidgetId !in validWidgetIds }
+        if (invalidWidgets.isEmpty()) return
+
+        val pruned = DesktopOperations.reconcileDesktopItems(
+            desktopItems = current,
+            installedApps = uiState.value.appsByKey.values.toList(),
+            validWidgetIds = validWidgetIds,
+        )
+        scope.launch {
+            layoutRepository.setDesktopItems(pruned)
+        }
+        for (widget in invalidWidgets) {
+            onWidgetDeleted(widget.appWidgetId)
         }
     }
 

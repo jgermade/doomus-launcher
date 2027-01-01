@@ -21,21 +21,27 @@ data class DesktopGridConfig(
 object DesktopOperations {
 
     /**
-     * Reconciles persisted [desktopItems] against currently [installedApps].
+     * Reconciles persisted [desktopItems] against currently [installedApps] and optional
+     * [validWidgetIds].
      * - Removes app shortcuts for uninstalled apps.
      * - Filters group shortcuts to installed apps; dissolves 1-app groups and drops empty ones.
-     * - Preserves widgets unchanged.
+     * - Preserves widgets when [validWidgetIds] is null, or prunes those no longer bound/installed.
      */
     fun reconcileDesktopItems(
         desktopItems: List<DesktopItem>,
         installedApps: List<AppInfo>,
+        validWidgetIds: Set<Int>? = null,
     ): List<DesktopItem> {
         val installedKeys = installedApps.mapTo(hashSetOf()) { it.key }
         val result = mutableListOf<DesktopItem>()
 
         for (desktopItem in desktopItems) {
             when (desktopItem) {
-                is DesktopItem.Widget -> result += desktopItem
+                is DesktopItem.Widget -> {
+                    if (validWidgetIds == null || desktopItem.appWidgetId in validWidgetIds) {
+                        result += desktopItem
+                    }
+                }
                 is DesktopItem.Shortcut -> {
                     when (val item = desktopItem.item) {
                         is Item.App -> {
@@ -131,6 +137,86 @@ object DesktopOperations {
         }
 
         return best
+    }
+
+    /**
+     * Finds an available placement of size [widthCells] × [heightCells], starting on [preferredPage],
+     * then scanning subsequent existing pages, and finally allocating a new trailing page if needed.
+     */
+    fun findPlacementAcrossPages(
+        items: List<DesktopItem>,
+        preferredPage: Int,
+        widthCells: Int,
+        heightCells: Int,
+        grid: DesktopGridConfig = DesktopGridConfig(),
+    ): Placement {
+        val w = widthCells.coerceIn(1, grid.columns)
+        val h = heightCells.coerceIn(1, grid.rows)
+        val start = preferredPage.coerceAtLeast(0)
+        val totalPages = pageCount(items).coerceAtLeast(start + 1)
+
+        val candidatePages = buildList {
+            add(start)
+            for (p in (start + 1) until totalPages) add(p)
+            for (p in 0 until start) add(p)
+        }
+        for (page in candidatePages) {
+            val found = findNearestAvailablePlacement(
+                items = items,
+                desired = Placement(page = page, x = 0, y = 0, width = w, height = h),
+                grid = grid,
+            )
+            if (found != null) return found
+        }
+        return Placement(page = totalPages, x = 0, y = 0, width = w, height = h)
+    }
+
+    /**
+     * Adds a [DesktopItem.Widget] onto [desiredPlacement] (or the nearest free slot on that page,
+     * falling back to the next page with room if the desired page is full).
+     */
+    fun addWidget(
+        items: List<DesktopItem>,
+        appWidgetId: Int,
+        desiredPlacement: Placement,
+        grid: DesktopGridConfig = DesktopGridConfig(),
+    ): List<DesktopItem> {
+        if (items.any { it is DesktopItem.Widget && it.appWidgetId == appWidgetId }) return items
+        val clamped = desiredPlacement.copy(
+            width = desiredPlacement.width.coerceIn(1, grid.columns),
+            height = desiredPlacement.height.coerceIn(1, grid.rows),
+        )
+        val resolved = findNearestAvailablePlacement(items, clamped, grid)
+            ?: findPlacementAcrossPages(
+                items = items,
+                preferredPage = clamped.page,
+                widthCells = clamped.width,
+                heightCells = clamped.height,
+                grid = grid,
+            )
+        return items + DesktopItem.Widget(appWidgetId = appWidgetId, placement = resolved)
+    }
+
+    /**
+     * Resizes the desktop item at [index] to [newPlacement] if it fits within [grid] without
+     * overlapping any other item.
+     */
+    fun resizeItem(
+        items: List<DesktopItem>,
+        index: Int,
+        newPlacement: Placement,
+        grid: DesktopGridConfig = DesktopGridConfig(),
+    ): List<DesktopItem> {
+        if (index !in items.indices) return items
+        val current = items[index]
+        if (current.placement == newPlacement) return items
+        if (!canPlace(items, newPlacement, grid, excludeIndex = index)) return items
+
+        val updated = when (current) {
+            is DesktopItem.Shortcut -> current.copy(placement = newPlacement)
+            is DesktopItem.Widget -> current.copy(placement = newPlacement)
+        }
+        return items.toMutableList().apply { this[index] = updated }
     }
 
     /**

@@ -11,6 +11,16 @@
     <string name="close_search">Close search</string>
     <string name="widgets_placeholder_title">Widgets</string>
     <string name="widgets_placeholder_body">Widget picker will be added in Phase 3.</string>
+    <string name="widgets_search_placeholder">Search widgets</string>
+    <string name="widgets_empty">No widgets available</string>
+    <string name="widgets_no_results">No matching widgets</string>
+    <string name="widgets_loading">Loading widgets…</string>
+    <string name="widget_span_label">%1$d × %2$d</string>
+    <string name="widget_add_error">Unable to add widget</string>
+    <string name="widget_configure_action">Configure</string>
+    <string name="widget_remove_action">Remove</string>
+    <string name="widget_done_action">Done</string>
+    <string name="widget_unavailable">Widget unavailable</string>
     <string name="group_name_placeholder">Group name</string>
     <string name="close_group">Close group</string>
     <string name="drag_handle_description">Drag panel handle</string>

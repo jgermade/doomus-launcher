@@ -1,5 +1,6 @@
 package com.doomus.launcher.ui
 
+import android.appwidget.AppWidgetProviderInfo
 import androidx.compose.ui.geometry.Offset
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.Placement
@@ -28,12 +29,24 @@ sealed interface DragOrigin {
     ) : DragOrigin
 
     /**
+     * Started by long-pressing a widget card inside the Widgets tab of the panel.
+     */
+    data class WidgetPickerToDesktop(
+        val providerInfo: AppWidgetProviderInfo,
+        val label: String,
+        val widthCells: Int,
+        val heightCells: Int,
+    ) : DragOrigin
+
+    /**
      * Started by long-pressing an existing item on the desktop grid.
      */
     data class Desktop(
         val desktopIndex: Int,
         val widthCells: Int,
         val heightCells: Int,
+        val appWidgetId: Int? = null,
+        val label: String? = null,
     ) : DragOrigin
 }
 
@@ -89,11 +102,32 @@ data class DragSession(
     val edgeFlipDirection: DragEdge? = null,
 ) {
     val isDesktopDrag: Boolean
-        get() = origin is DragOrigin.Desktop || origin is DragOrigin.PanelToDesktop
+        get() = origin is DragOrigin.Desktop ||
+            origin is DragOrigin.PanelToDesktop ||
+            origin is DragOrigin.WidgetPickerToDesktop
+
+    val isWidgetDrag: Boolean
+        get() = origin is DragOrigin.WidgetPickerToDesktop ||
+            (origin is DragOrigin.Desktop && origin.appWidgetId != null)
 
     val widthCells: Int
-        get() = (origin as? DragOrigin.Desktop)?.widthCells ?: 1
+        get() = when (origin) {
+            is DragOrigin.Desktop -> origin.widthCells
+            is DragOrigin.WidgetPickerToDesktop -> origin.widthCells
+            else -> 1
+        }
 
     val heightCells: Int
-        get() = (origin as? DragOrigin.Desktop)?.heightCells ?: 1
+        get() = when (origin) {
+            is DragOrigin.Desktop -> origin.heightCells
+            is DragOrigin.WidgetPickerToDesktop -> origin.heightCells
+            else -> 1
+        }
+
+    val widgetDragLabel: String?
+        get() = when (origin) {
+            is DragOrigin.WidgetPickerToDesktop -> origin.label
+            is DragOrigin.Desktop -> origin.label
+            else -> null
+        }
 }

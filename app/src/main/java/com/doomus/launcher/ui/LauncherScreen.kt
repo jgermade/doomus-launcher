@@ -1,6 +1,7 @@
 package com.doomus.launcher.ui
 
 import android.app.Activity
+import android.appwidget.AppWidgetProviderInfo
 import android.os.Build
 import android.os.SystemClock
 import android.view.WindowManager
@@ -56,6 +57,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,7 +114,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -120,8 +121,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.data.NotificationShadeHelper
+import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.model.CellBounds
 import com.doomus.launcher.model.ComponentKey
+import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.DesktopOperations
 import com.doomus.launcher.model.DragTargetResolver
 import com.doomus.launcher.model.Item
@@ -158,6 +161,16 @@ private fun itemStableKey(item: Item): String = when (item) {
 fun LauncherScreen(
     controller: LauncherController,
     iconCache: IconCache<ImageBitmap>,
+    widgetHostController: WidgetHostController,
+    onRequestAddWidget: (
+        providerInfo: AppWidgetProviderInfo,
+        desiredPlacement: Placement,
+        onError: () -> Unit,
+    ) -> Unit,
+    onRequestConfigureWidget: (
+        appWidgetId: Int,
+        onError: () -> Unit,
+    ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val uiState by controller.uiState.collectAsStateWithLifecycle()
@@ -172,6 +185,9 @@ fun LauncherScreen(
         AnchoredDraggableState(initialValue = PanelDetent.Closed)
     }
     val gridState = rememberLazyGridState()
+    val widgetListState = rememberLazyListState()
+    var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
+    var pendingScrollToPage by remember { mutableStateOf<Int?>(null) }
     val panelSnapSpec = remember {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -414,6 +430,41 @@ fun LauncherScreen(
         )
     }
 
+    // Scroll cleanly to a target desktop page once it exists (e.g. after tapping a widget that overflows).
+    LaunchedEffect(pendingScrollToPage, pageCount) {
+        val target = pendingScrollToPage ?: return@LaunchedEffect
+        if (target in 0 until pageCount) {
+            pendingScrollToPage = null
+            if (pagerState.currentPage != target) {
+                pagerState.animateScrollToPage(target)
+            }
+        }
+    }
+
+    // Dismiss widget resize mode whenever the panel opens, a drag starts, or the widget vanishes.
+    LaunchedEffect(panelState.targetValue, dragSession != null, uiState.desktopItems) {
+        val activeResize = resizingWidgetId ?: return@LaunchedEffect
+        val stillPresent = uiState.desktopItems.any {
+            it is DesktopItem.Widget && it.appWidgetId == activeResize
+        }
+        if (!stillPresent || panelState.targetValue != PanelDetent.Closed || dragSession != null) {
+            resizingWidgetId = null
+        }
+    }
+
+    // Prune desktop widgets whose provider was uninstalled or unbound externally.
+    LaunchedEffect(uiState.appsByKey.size, uiState.desktopItems) {
+        val widgetIds = uiState.desktopItems
+            .filterIsInstance<DesktopItem.Widget>()
+            .map { it.appWidgetId }
+        if (widgetIds.isNotEmpty()) {
+            val validIds = widgetHostController.validWidgetIds(widgetIds)
+            if (validIds.size < widgetIds.size) {
+                controller.pruneInvalidWidgets(validIds)
+            }
+        }
+    }
+
     // Reset dock scroll, search, and tab once the panel is closed AND no drag is active.
     LaunchedEffect(panelState.currentValue, dragSession == null) {
         if (panelState.currentValue == PanelDetent.Closed && dragSession == null) {
@@ -446,9 +497,10 @@ fun LauncherScreen(
         }
     }
 
-    // Intercept system back press: close group -> close search -> collapse panel -> page 0 -> stay on home.
+    // Intercept system back press: dismiss resize -> close group -> close search -> collapse panel -> page 0.
     BackHandler(enabled = true) {
         when {
+            resizingWidgetId != null -> resizingWidgetId = null
             uiState.openGroupRef != null -> controller.closeGroup()
             uiState.isSearchActive || uiState.searchQuery.isNotEmpty() -> controller.closeSearch()
             panelState.currentValue != PanelDetent.Closed -> {
@@ -457,6 +509,12 @@ fun LauncherScreen(
             pagerState.currentPage != 0 -> {
                 scope.launch { pagerState.animateScrollToPage(0) }
             }
+        }
+    }
+
+    fun showWidgetErrorSnackbar() {
+        scope.launch {
+            snackbarHostState.showSnackbar(context.getString(R.string.widget_add_error))
         }
     }
 
@@ -769,6 +827,13 @@ fun LauncherScreen(
                 }
             }
 
+            is DragOrigin.WidgetPickerToDesktop -> {
+                val placement = session.desktopPreviewPlacement
+                if (placement != null) {
+                    onRequestAddWidget(origin.providerInfo, placement, ::showWidgetErrorSnackbar)
+                }
+            }
+
             is DragOrigin.Desktop -> {
                 when {
                     session.hoveringRemoveZone -> {
@@ -1077,22 +1142,37 @@ fun LauncherScreen(
             }
         }
 
-        // Coordinate vertical scroll between the panel sheet and the inner app grid.
-        val nestedScrollConnection = remember(panelState, gridState, openOffsetPx, closedOffsetPx) {
+        // Coordinate vertical scroll between the panel sheet and the active inner list/grid.
+        val currentActiveTab by rememberUpdatedState(uiState.activeTab)
+        val nestedScrollConnection = remember(
+            panelState,
+            gridState,
+            widgetListState,
+            openOffsetPx,
+            closedOffsetPx,
+        ) {
+            fun isInnerScrollAtTop(): Boolean =
+                if (currentActiveTab == PanelTab.Widgets) {
+                    widgetListState.firstVisibleItemIndex == 0 &&
+                        widgetListState.firstVisibleItemScrollOffset == 0
+                } else {
+                    gridState.firstVisibleItemIndex == 0 &&
+                        gridState.firstVisibleItemScrollOffset == 0
+                }
+
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (dragSession != null) return Offset.Zero
                     val deltaY = available.y
                     val offset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
-                    val gridAtTop = gridState.firstVisibleItemIndex == 0 &&
-                        gridState.firstVisibleItemScrollOffset == 0
+                    val listAtTop = isInnerScrollAtTop()
 
                     return when {
                         deltaY < 0f && offset > openOffsetPx + 0.5f -> {
                             val consumed = panelState.dispatchRawDelta(deltaY)
                             Offset(0f, consumed)
                         }
-                        deltaY > 0f && gridAtTop && offset < closedOffsetPx - 0.5f -> {
+                        deltaY > 0f && listAtTop && offset < closedOffsetPx - 0.5f -> {
                             val consumed = panelState.dispatchRawDelta(deltaY)
                             Offset(0f, consumed)
                         }
@@ -1116,14 +1196,13 @@ fun LauncherScreen(
                 override suspend fun onPreFling(available: Velocity): Velocity {
                     if (dragSession != null) return Velocity.Zero
                     val offset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
-                    val gridAtTop = gridState.firstVisibleItemIndex == 0 &&
-                        gridState.firstVisibleItemScrollOffset == 0
+                    val listAtTop = isInnerScrollAtTop()
                     val panelMovedBetweenAnchors =
                         offset > openOffsetPx + 0.5f && offset < closedOffsetPx - 0.5f
                     val shouldSettlePanel =
                         panelMovedBetweenAnchors ||
                             (available.y < 0f && offset > openOffsetPx + 0.5f) ||
-                            (available.y > 0f && gridAtTop && offset < closedOffsetPx - 0.5f)
+                            (available.y > 0f && listAtTop && offset < closedOffsetPx - 0.5f)
 
                     if (shouldSettlePanel) {
                         val targetDetent = resolveDetentForRelease(offset, available.y)
@@ -1161,6 +1240,7 @@ fun LauncherScreen(
         val canPullDownNotifications by rememberUpdatedState(
             dragSession == null &&
                 uiState.openGroupRef == null &&
+                resizingWidgetId == null &&
                 panelState.currentValue == PanelDetent.Closed &&
                 openProgress < 0.02f,
         )
@@ -1172,7 +1252,9 @@ fun LauncherScreen(
                 .anchoredDraggable(
                     state = panelState,
                     orientation = Orientation.Vertical,
-                    enabled = dragSession == null && uiState.openGroupRef == null,
+                    enabled = dragSession == null &&
+                        uiState.openGroupRef == null &&
+                        resizingWidgetId == null,
                     flingBehavior = flingBehavior,
                 ),
         ) {
@@ -1184,6 +1266,8 @@ fun LauncherScreen(
                 appsByKey = uiState.appsByKey,
                 iconCache = iconCache,
                 cacheVersion = cacheVersion,
+                widgetHostController = widgetHostController,
+                resizingWidgetId = resizingWidgetId,
                 dragSession = dragSession,
                 isPanelInteractive = openProgress > 0.1f,
                 onDesktopRowsMeasured = controller::setDesktopRows,
@@ -1195,6 +1279,7 @@ fun LauncherScreen(
                     controller.openDesktopGroup(desktopIndex)
                 },
                 onStartDesktopDrag = { desktopIndex, item, widthCells, heightCells, pointerRoot ->
+                    resizingWidgetId = null
                     val (preview, full) = computeDesktopPreview(
                         pointerRoot = pointerRoot,
                         widthCells = widthCells,
@@ -1213,9 +1298,48 @@ fun LauncherScreen(
                         desktopPageFull = full,
                     )
                 },
+                onStartDesktopWidgetDrag = { desktopIndex, appWidgetId, label, widthCells, heightCells, pointerRoot ->
+                    resizingWidgetId = null
+                    val (preview, full) = computeDesktopPreview(
+                        pointerRoot = pointerRoot,
+                        widthCells = widthCells,
+                        heightCells = heightCells,
+                        excludeIndex = desktopIndex,
+                    )
+                    dragSession = DragSession(
+                        item = Item.Group("widget-$appWidgetId", label, emptyList()),
+                        origin = DragOrigin.Desktop(
+                            desktopIndex = desktopIndex,
+                            widthCells = widthCells,
+                            heightCells = heightCells,
+                            appWidgetId = appWidgetId,
+                            label = label,
+                        ),
+                        pointerRoot = pointerRoot,
+                        desktopPreviewPlacement = preview,
+                        desktopPageFull = full,
+                    )
+                },
                 onDragMove = ::updateDragPointer,
                 onDragEnd = ::finishDrag,
+                onWidgetDragEnd = { appWidgetId, movedBeyondSlop ->
+                    if (!movedBeyondSlop) {
+                        dragSession = null
+                        resizingWidgetId = appWidgetId
+                    } else {
+                        finishDrag()
+                    }
+                },
                 onDragCancel = { dragSession = null },
+                onResizeWidget = controller::resizeDesktopWidget,
+                onConfigureWidget = { appWidgetId ->
+                    onRequestConfigureWidget(appWidgetId, ::showWidgetErrorSnackbar)
+                },
+                onRemoveWidget = { appWidgetId ->
+                    resizingWidgetId = null
+                    controller.removeDesktopWidgetById(appWidgetId)
+                },
+                onDismissWidgetResize = { resizingWidgetId = null },
                 modifier = Modifier
                     .fillMaxSize()
                     .blur(radius = 18.dp * overlayProgress)
@@ -1337,12 +1461,71 @@ fun LauncherScreen(
                 )
             }
 
+            val isDraggingFromWidgetPicker =
+                dragSession?.origin is DragOrigin.WidgetPickerToDesktop
             when {
-                isPanelOpen && uiState.activeTab == PanelTab.Widgets -> {
-                    WidgetsPlaceholder(
+                (isPanelOpen || isDraggingFromWidgetPicker) && uiState.activeTab == PanelTab.Widgets -> {
+                    WidgetPicker(
+                        widgetHostController = widgetHostController,
+                        appsByKey = uiState.appsByKey,
+                        desktopGrid = uiState.desktopGrid,
+                        iconCache = iconCache,
+                        cacheVersion = cacheVersion,
+                        isDraggingWidget = isDraggingFromWidgetPicker,
+                        listState = widgetListState,
+                        onTapWidget = { widgetItem ->
+                            val targetPlacement = DesktopOperations.findPlacementAcrossPages(
+                                items = uiState.desktopItems,
+                                preferredPage = pagerState.currentPage,
+                                widthCells = widgetItem.defaultWidthCells,
+                                heightCells = widgetItem.defaultHeightCells,
+                                grid = uiState.desktopGrid,
+                            )
+                            pendingScrollToPage = targetPlacement.page
+                            scope.launch {
+                                panelState.animateTo(PanelDetent.Closed, panelSnapSpec)
+                            }
+                            onRequestAddWidget(
+                                widgetItem.providerInfo,
+                                targetPlacement,
+                                ::showWidgetErrorSnackbar,
+                            )
+                        },
+                        onStartWidgetDrag = { widgetItem, rootPos ->
+                            val (preview, full) = computeDesktopPreview(
+                                pointerRoot = rootPos,
+                                widthCells = widgetItem.defaultWidthCells,
+                                heightCells = widgetItem.defaultHeightCells,
+                                excludeIndex = null,
+                            )
+                            dragSession = DragSession(
+                                item = Item.Group(
+                                    id = "picker-${widgetItem.stableId}",
+                                    name = widgetItem.label,
+                                    apps = emptyList(),
+                                ),
+                                origin = DragOrigin.WidgetPickerToDesktop(
+                                    providerInfo = widgetItem.providerInfo,
+                                    label = widgetItem.label,
+                                    widthCells = widgetItem.defaultWidthCells,
+                                    heightCells = widgetItem.defaultHeightCells,
+                                ),
+                                pointerRoot = rootPos,
+                                desktopPreviewPlacement = preview,
+                                desktopPageFull = full,
+                                edgeFlipDirection = resolveEdgeDirection(rootPos.x),
+                            )
+                            scope.launch {
+                                panelState.animateTo(PanelDetent.Closed, panelSnapSpec)
+                            }
+                        },
+                        onDragMove = ::updateDragPointer,
+                        onDragEnd = ::finishDrag,
+                        onDragCancel = { dragSession = null },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .alpha(if (isDraggingFromWidgetPicker && !isPanelOpen) 0f else 1f),
                     )
                 }
 
@@ -1739,18 +1922,33 @@ fun LauncherScreen(
         val activeDrag = dragSession
         if (activeDrag != null) {
             val halfPreviewPx = with(density) { 42.dp.toPx() }
-            FloatingDragPreview(
-                item = activeDrag.item,
-                appsByKey = uiState.appsByKey,
-                iconCache = iconCache,
-                cacheVersion = cacheVersion,
-                modifier = Modifier.offset {
-                    IntOffset(
-                        x = (activeDrag.pointerRoot.x - halfPreviewPx).roundToInt(),
-                        y = (activeDrag.pointerRoot.y - halfPreviewPx * 1.3f).roundToInt(),
-                    )
-                },
-            )
+            if (activeDrag.isWidgetDrag) {
+                FloatingWidgetDragPreview(
+                    label = activeDrag.widgetDragLabel
+                        ?: stringResource(R.string.widgets_placeholder_title),
+                    widthCells = activeDrag.widthCells,
+                    heightCells = activeDrag.heightCells,
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (activeDrag.pointerRoot.x - halfPreviewPx * 1.3f).roundToInt(),
+                            y = (activeDrag.pointerRoot.y - halfPreviewPx * 1.1f).roundToInt(),
+                        )
+                    },
+                )
+            } else {
+                FloatingDragPreview(
+                    item = activeDrag.item,
+                    appsByKey = uiState.appsByKey,
+                    iconCache = iconCache,
+                    cacheVersion = cacheVersion,
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = (activeDrag.pointerRoot.x - halfPreviewPx).roundToInt(),
+                            y = (activeDrag.pointerRoot.y - halfPreviewPx * 1.3f).roundToInt(),
+                        )
+                    },
+                )
+            }
         }
 
         SnackbarHost(
@@ -2117,28 +2315,6 @@ private fun PanelTabChip(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun WidgetsPlaceholder(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.widgets_placeholder_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.widgets_placeholder_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
         )
     }
 }

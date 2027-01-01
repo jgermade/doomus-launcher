@@ -111,11 +111,11 @@ sealed interface DesktopItem {
 - [x] Move and remove desktop items
 
 ### Phase 3: Widgets
-- [ ] Widget picker tab inside the panel
-- [ ] Allocate ID, request bind permission, and run configuration activity
-- [ ] Place and remove widgets (freeing IDs via `deleteAppWidgetId`)
-- [ ] Resize widgets
-- [ ] Resolve touch conflicts between long-press, scroll, paging, and panel drag
+- [x] Widget picker tab inside the panel
+- [x] Allocate ID, request bind permission, and run configuration activity
+- [x] Place and remove widgets (freeing IDs via `deleteAppWidgetId`)
+- [x] Resize widgets
+- [x] Resolve touch conflicts between long-press, scroll, paging, and panel drag
 
 ### Phase 4: Polish
 - [ ] Settings (rows, columns, icon size)

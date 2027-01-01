@@ -8,6 +8,7 @@ import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.data.LauncherAppsSource
 import com.doomus.launcher.data.LauncherIconLoader
 import com.doomus.launcher.data.LayoutRepository
+import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.ui.LauncherController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,9 @@ class DoomusApplication : Application() {
         private set
 
     lateinit var layoutRepository: LayoutRepository
+        private set
+
+    lateinit var widgetHostController: WidgetHostController
         private set
 
     lateinit var launcherController: LauncherController
@@ -47,10 +51,12 @@ class DoomusApplication : Application() {
             context = this,
             scope = applicationScope,
         )
+        widgetHostController = WidgetHostController(context = this)
         launcherController = LauncherController(
             appRepository = appRepository,
             layoutRepository = layoutRepository,
             scope = applicationScope,
+            onWidgetDeleted = widgetHostController::deleteWidget,
         )
     }
 
@@ -58,6 +64,7 @@ class DoomusApplication : Application() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             iconCache.clear()
+            widgetHostController.clearPreviewCache()
         }
     }
 }

@@ -320,3 +320,35 @@ fun FloatingDragPreview(
         }
     }
 }
+
+@Composable
+fun FloatingWidgetDragPreview(
+    label: String,
+    widthCells: Int,
+    heightCells: Int,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .scale(1.06f)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xCC182030))
+            .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "$widthCells × $heightCells",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}

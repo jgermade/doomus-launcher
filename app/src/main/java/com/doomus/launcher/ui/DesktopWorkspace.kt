@@ -1,5 +1,7 @@
 package com.doomus.launcher.ui
 
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -7,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,14 +47,18 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.doomus.launcher.R
+import com.doomus.launcher.data.DoomusAppWidgetHostView
 import com.doomus.launcher.data.IconCache
+import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopGridConfig
@@ -72,6 +79,8 @@ fun DesktopWorkspace(
     appsByKey: Map<ComponentKey, AppInfo>,
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
+    widgetHostController: WidgetHostController,
+    resizingWidgetId: Int?,
     dragSession: DragSession?,
     isPanelInteractive: Boolean,
     onDesktopRowsMeasured: (Int) -> Unit,
@@ -80,9 +89,22 @@ fun DesktopWorkspace(
     onAppClick: (ComponentKey) -> Unit,
     onGroupClick: (desktopIndex: Int, anchorCenterRoot: Offset) -> Unit,
     onStartDesktopDrag: (desktopIndex: Int, item: Item, widthCells: Int, heightCells: Int, pointerRoot: Offset) -> Unit,
+    onStartDesktopWidgetDrag: (
+        desktopIndex: Int,
+        appWidgetId: Int,
+        label: String,
+        widthCells: Int,
+        heightCells: Int,
+        pointerRoot: Offset,
+    ) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
+    onWidgetDragEnd: (appWidgetId: Int, movedBeyondSlop: Boolean) -> Unit,
     onDragCancel: () -> Unit,
+    onResizeWidget: (desktopIndex: Int, newPlacement: Placement) -> Unit,
+    onConfigureWidget: (appWidgetId: Int) -> Unit,
+    onRemoveWidget: (appWidgetId: Int) -> Unit,
+    onDismissWidgetResize: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDesktopDrag = dragSession?.isDesktopDrag == true
@@ -90,12 +112,26 @@ fun DesktopWorkspace(
     val removeZoneHovered = dragSession?.hoveringRemoveZone == true
 
     val currentOnStartDesktopDrag by rememberUpdatedState(onStartDesktopDrag)
+    val currentOnStartDesktopWidgetDrag by rememberUpdatedState(onStartDesktopWidgetDrag)
     val currentOnDragMove by rememberUpdatedState(onDragMove)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
 
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (resizingWidgetId != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismissWidgetResize,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Top "Remove from Desktop" bar when dragging an existing desktop item.
@@ -158,7 +194,7 @@ fun DesktopWorkspace(
             // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = dragSession == null && !isPanelInteractive,
+                userScrollEnabled = dragSession == null && !isPanelInteractive && resizingWidgetId == null,
                 beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -176,7 +212,10 @@ fun DesktopWorkspace(
                     appsByKey = appsByKey,
                     iconCache = iconCache,
                     cacheVersion = cacheVersion,
+                    widgetHostController = widgetHostController,
+                    resizingWidgetId = resizingWidgetId,
                     dragSession = dragSession,
+                    isPanelInteractive = isPanelInteractive,
                     previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
                         it.page == pageIndex
                     },
@@ -187,9 +226,19 @@ fun DesktopWorkspace(
                     onStartDesktopDrag = { idx, item, w, h, pos ->
                         currentOnStartDesktopDrag(idx, item, w, h, pos)
                     },
+                    onStartDesktopWidgetDrag = { idx, widgetId, label, w, h, pos ->
+                        currentOnStartDesktopWidgetDrag(idx, widgetId, label, w, h, pos)
+                    },
                     onDragMove = { currentOnDragMove(it) },
                     onDragEnd = { currentOnDragEnd() },
+                    onWidgetDragEnd = { widgetId, moved ->
+                        currentOnWidgetDragEnd(widgetId, moved)
+                    },
                     onDragCancel = { currentOnDragCancel() },
+                    onResizeWidget = onResizeWidget,
+                    onConfigureWidget = onConfigureWidget,
+                    onRemoveWidget = onRemoveWidget,
+                    onDismissWidgetResize = onDismissWidgetResize,
                 )
             }
         }
@@ -233,16 +282,33 @@ private fun DesktopGridPage(
     appsByKey: Map<ComponentKey, AppInfo>,
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
+    widgetHostController: WidgetHostController,
+    resizingWidgetId: Int?,
     dragSession: DragSession?,
+    isPanelInteractive: Boolean,
     previewPlacement: Placement?,
     pageFull: Boolean,
     onAppClick: (ComponentKey) -> Unit,
     onGroupClick: (desktopIndex: Int, anchorCenterRoot: Offset) -> Unit,
     onStartDesktopDrag: (desktopIndex: Int, item: Item, widthCells: Int, heightCells: Int, pointerRoot: Offset) -> Unit,
+    onStartDesktopWidgetDrag: (
+        desktopIndex: Int,
+        appWidgetId: Int,
+        label: String,
+        widthCells: Int,
+        heightCells: Int,
+        pointerRoot: Offset,
+    ) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
+    onWidgetDragEnd: (appWidgetId: Int, movedBeyondSlop: Boolean) -> Unit,
     onDragCancel: () -> Unit,
+    onResizeWidget: (desktopIndex: Int, newPlacement: Placement) -> Unit,
+    onConfigureWidget: (appWidgetId: Int) -> Unit,
+    onRemoveWidget: (appWidgetId: Int) -> Unit,
+    onDismissWidgetResize: () -> Unit,
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isDesktopDrag = dragSession?.isDesktopDrag == true
 
@@ -263,8 +329,8 @@ private fun DesktopGridPage(
         val cellWidth = (maxWidth - totalHorizontalSpacing) / desktopGrid.columns
         val colStep = cellWidth + desktopCellSpacing
 
-        // Subtle grid cell hints while dragging over the desktop.
-        if (isDesktopDrag) {
+        // Subtle grid cell hints while dragging over the desktop or resizing a widget.
+        if (isDesktopDrag || resizingWidgetId != null) {
             for (row in 0 until desktopGrid.rows) {
                 for (col in 0 until desktopGrid.columns) {
                     Box(
@@ -304,6 +370,8 @@ private fun DesktopGridPage(
         }
 
         // Render items belonging to this page at exact drawer-matched cell coordinates & spans.
+        var activeResizingMatch: Pair<Int, DesktopItem.Widget>? = null
+
         desktopItems.forEachIndexed { globalIndex, desktopItem ->
             val placement = desktopItem.placement
             if (placement.page != pageIndex) return@forEachIndexed
@@ -313,6 +381,7 @@ private fun DesktopGridPage(
             var itemBounds by remember { mutableStateOf(Rect.Zero) }
             val itemWidth = cellWidth * placement.width +
                 desktopCellSpacing * (placement.width - 1)
+            val itemHeight = cellHeight * placement.height
 
             Box(
                 modifier = Modifier
@@ -321,7 +390,7 @@ private fun DesktopGridPage(
                         y = cellHeight * placement.y,
                     )
                     .width(itemWidth)
-                    .height(cellHeight * placement.height)
+                    .height(itemHeight)
                     .onGloballyPositioned { coords ->
                         itemBounds = coords.boundsInRoot()
                     }
@@ -339,13 +408,14 @@ private fun DesktopGridPage(
                             isReorderTarget = false,
                             isGroupArmed = false,
                             modifier = Modifier
-                                .clickable(enabled = dragSession == null) {
+                                .clickable(enabled = dragSession == null && resizingWidgetId == null) {
                                     when (val target = desktopItem.item) {
                                         is Item.App -> onAppClick(target.key)
                                         is Item.Group -> onGroupClick(globalIndex, itemBounds.center)
                                     }
                                 }
-                                .pointerInput(globalIndex, desktopItem.item, placement) {
+                                .pointerInput(globalIndex, desktopItem.item, placement, resizingWidgetId) {
+                                    if (resizingWidgetId != null) return@pointerInput
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { localOffset ->
                                             haptic.performHapticFeedback(
@@ -375,63 +445,215 @@ private fun DesktopGridPage(
                     }
 
                     is DesktopItem.Widget -> {
-                        val placeholderItem = Item.Group(
-                            id = "widget-${desktopItem.appWidgetId}",
-                            name = stringResource(
-                                R.string.desktop_widget_placeholder,
-                                desktopItem.appWidgetId,
-                            ),
-                            apps = emptyList(),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(vertical = 3.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0x991C2230))
-                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
-                                .pointerInput(globalIndex, desktopItem.appWidgetId, placement) {
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { localOffset ->
-                                            haptic.performHapticFeedback(
-                                                HapticFeedbackType.LongPress,
-                                            )
-                                            val rootPos = Offset(
-                                                x = itemBounds.left + localOffset.x,
-                                                y = itemBounds.top + localOffset.y,
-                                            )
-                                            onStartDesktopDrag(
-                                                globalIndex,
-                                                placeholderItem,
-                                                placement.width,
-                                                placement.height,
-                                                rootPos,
-                                            )
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            onDragMove(dragAmount)
-                                        },
-                                        onDragEnd = { onDragEnd() },
-                                        onDragCancel = { onDragCancel() },
-                                    )
-                                }
-                                .padding(12.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.desktop_widget_placeholder,
-                                    desktopItem.appWidgetId,
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                            )
+                        if (resizingWidgetId == desktopItem.appWidgetId) {
+                            activeResizingMatch = globalIndex to desktopItem
                         }
+                        DesktopWidgetTile(
+                            globalIndex = globalIndex,
+                            widget = desktopItem,
+                            widthDp = itemWidth,
+                            heightDp = itemHeight,
+                            widgetHostController = widgetHostController,
+                            blockChildTouches = resizingWidgetId != null ||
+                                isPanelInteractive ||
+                                dragSession != null,
+                            onStartWidgetDrag = onStartDesktopWidgetDrag,
+                            onDragMove = onDragMove,
+                            onWidgetDragEnd = onWidgetDragEnd,
+                            onDragCancel = onDragCancel,
+                            fallbackLabel = remember(desktopItem.appWidgetId) {
+                                widgetHostController.getProviderInfo(desktopItem.appWidgetId)
+                                    ?.loadLabel(context.packageManager)
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: context.getString(
+                                        R.string.desktop_widget_placeholder,
+                                        desktopItem.appWidgetId,
+                                    )
+                            },
+                        )
                     }
                 }
             }
         }
+
+        // Render interactive resize frame above the selected widget on this page.
+        val resizingMatch = activeResizingMatch
+        if (resizingMatch != null) {
+            val (globalIndex, widget) = resizingMatch
+            val constraints = remember(widget.appWidgetId, desktopGrid) {
+                widgetHostController.getResizeConstraints(widget.appWidgetId, desktopGrid)
+            }
+            val reconfigurable = remember(widget.appWidgetId) {
+                widgetHostController.isReconfigurable(widget.appWidgetId)
+            }
+            WidgetResizeFrame(
+                appWidgetId = widget.appWidgetId,
+                globalIndex = globalIndex,
+                placement = widget.placement,
+                desktopItems = desktopItems,
+                desktopGrid = desktopGrid,
+                constraints = constraints,
+                isReconfigurable = reconfigurable,
+                cellWidth = cellWidth,
+                colStep = colStep,
+                cellHeight = cellHeight,
+                desktopCellSpacing = desktopCellSpacing,
+                onResize = onResizeWidget,
+                onConfigure = onConfigureWidget,
+                onRemove = onRemoveWidget,
+                onDismiss = onDismissWidgetResize,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DesktopWidgetTile(
+    globalIndex: Int,
+    widget: DesktopItem.Widget,
+    widthDp: Dp,
+    heightDp: Dp,
+    widgetHostController: WidgetHostController,
+    blockChildTouches: Boolean,
+    fallbackLabel: String,
+    onStartWidgetDrag: (
+        desktopIndex: Int,
+        appWidgetId: Int,
+        label: String,
+        widthCells: Int,
+        heightCells: Int,
+        pointerRoot: Offset,
+    ) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onWidgetDragEnd: (appWidgetId: Int, movedBeyondSlop: Boolean) -> Unit,
+    onDragCancel: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val currentGlobalIndex by rememberUpdatedState(globalIndex)
+    val currentPlacement by rememberUpdatedState(widget.placement)
+    val currentOnStartWidgetDrag by rememberUpdatedState(onStartWidgetDrag)
+    val currentOnDragMove by rememberUpdatedState(onDragMove)
+    val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
+    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+
+    val hostView = remember(widget.appWidgetId) {
+        widgetHostController.getOrCreateHostView(widget.appWidgetId)
+    }
+
+    if (hostView == null) {
+        var tileBounds by remember { mutableStateOf(Rect.Zero) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 3.dp)
+                .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0x991C2230))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                .pointerInput(widget.appWidgetId) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { localOffset ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnStartWidgetDrag(
+                                currentGlobalIndex,
+                                widget.appWidgetId,
+                                fallbackLabel,
+                                currentPlacement.width,
+                                currentPlacement.height,
+                                Offset(
+                                    tileBounds.left + localOffset.x,
+                                    tileBounds.top + localOffset.y,
+                                ),
+                            )
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            currentOnDragMove(dragAmount)
+                        },
+                        onDragEnd = { currentOnWidgetDragEnd(widget.appWidgetId, true) },
+                        onDragCancel = { currentOnDragCancel() },
+                    )
+                }
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.widget_unavailable),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
+
+    val gestureListener = remember(widget.appWidgetId) {
+        object : DoomusAppWidgetHostView.GestureListener {
+            override fun onLongPressStart(rootX: Float, rootY: Float) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                currentOnStartWidgetDrag(
+                    currentGlobalIndex,
+                    widget.appWidgetId,
+                    fallbackLabel,
+                    currentPlacement.width,
+                    currentPlacement.height,
+                    Offset(rootX, rootY),
+                )
+            }
+
+            override fun onDragMove(deltaX: Float, deltaY: Float) {
+                currentOnDragMove(Offset(deltaX, deltaY))
+            }
+
+            override fun onDragEnd(movedBeyondSlop: Boolean) {
+                currentOnWidgetDragEnd(widget.appWidgetId, movedBeyondSlop)
+            }
+
+            override fun onDragCancel() {
+                currentOnDragCancel()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(18.dp)),
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                FrameLayout(ctx).apply {
+                    clipChildren = false
+                    clipToPadding = false
+                }
+            },
+            update = { container ->
+                if (hostView.parent !== container) {
+                    (hostView.parent as? ViewGroup)?.removeView(hostView)
+                    container.removeAllViews()
+                    container.addView(
+                        hostView,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        ),
+                    )
+                }
+                hostView.gestureListener = gestureListener
+                hostView.blockChildTouches = blockChildTouches
+                hostView.updateWidgetSizeDp(
+                    widthDp = widthDp.value,
+                    heightDp = (heightDp.value - 6f).coerceAtLeast(1f),
+                )
+            },
+            onRelease = { container ->
+                if (hostView.parent === container) {
+                    container.removeView(hostView)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }

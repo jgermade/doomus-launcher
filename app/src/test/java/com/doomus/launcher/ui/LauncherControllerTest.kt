@@ -298,4 +298,63 @@ class LauncherControllerTest {
         val backToPersonal = controller.uiState.first { it.activeProfile == AppProfileFilter.Personal }
         assertEquals(listOf(Item.App(personalNotes.key)), backToPersonal.drawerItems)
     }
+
+    @Test
+    fun desktopWidgets_addResizeRemoveAndPruneAlwaysFreeWidgetIds() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val alpha = app("a", "Alpha")
+        val deletedIds = mutableListOf<Int>()
+
+        val appRepo = AppRepository(
+            appSource = FakeAppSource(listOf(alpha)),
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+        )
+        val layoutRepo = LayoutRepository(
+            DataStoreFactory.create(
+                serializer = LauncherLayoutSerializer,
+                corruptionHandler = ReplaceFileCorruptionHandler { LauncherLayout() },
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("widgets_controller_layout.json") },
+            ),
+        )
+        val controller = LauncherController(
+            appRepository = appRepo,
+            layoutRepository = layoutRepo,
+            scope = backgroundScope,
+            onWidgetDeleted = { deletedIds += it },
+        )
+        runCurrent()
+        controller.uiState.first { it.drawerItems.size == 1 }
+
+        // Add two widgets
+        controller.addDesktopWidget(42, Placement(0, 0, 0, 2, 2))
+        runCurrent()
+        controller.addDesktopWidget(43, Placement(0, 2, 0, 2, 2))
+        runCurrent()
+        val withTwo = controller.uiState.first { it.desktopItems.size == 2 }
+        assertEquals(
+            DesktopItem.Widget(42, Placement(0, 0, 0, 2, 2)),
+            withTwo.desktopItems[0],
+        )
+
+        // Resize widget 42 vertically to 2x3
+        controller.resizeDesktopWidget(0, Placement(0, 0, 0, 2, 3))
+        runCurrent()
+        val afterResize = controller.uiState.first { it.desktopItems[0].placement.height == 3 }
+        assertEquals(Placement(0, 0, 0, 2, 3), afterResize.desktopItems[0].placement)
+
+        // Removing widget 42 must trigger onWidgetDeleted(42)
+        controller.removeDesktopWidgetById(42)
+        runCurrent()
+        controller.uiState.first { it.desktopItems.size == 1 }
+        assertEquals(listOf(42), deletedIds)
+
+        // Pruning invalid widget IDs removes 43 and triggers onWidgetDeleted(43)
+        controller.pruneInvalidWidgets(validWidgetIds = emptySet())
+        runCurrent()
+        val afterPrune = controller.uiState.first { it.desktopItems.isEmpty() }
+        assertTrue(afterPrune.desktopItems.isEmpty())
+        assertEquals(listOf(42, 43), deletedIds)
+    }
 }
