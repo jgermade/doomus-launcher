@@ -40,6 +40,7 @@ data class LauncherUiState(
     val desktopItems: List<DesktopItem> = emptyList(),
     val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
     val searchQuery: String = "",
+    val isSearchActive: Boolean = false,
     val searchResults: List<AppInfo> = emptyList(),
     val activeTab: PanelTab = PanelTab.Apps,
     val openGroupRef: OpenGroupRef? = null,
@@ -67,16 +68,29 @@ class LauncherController(
     private val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
 ) {
     private val searchQuery = MutableStateFlow("")
+    private val isSearchActive = MutableStateFlow(false)
     private val activeTab = MutableStateFlow(PanelTab.Apps)
     private val openGroupRef = MutableStateFlow<OpenGroupRef?>(null)
+
+    private val panelControls = combine(
+        searchQuery,
+        isSearchActive,
+        activeTab,
+        openGroupRef,
+    ) { query, searching, tab, groupRef ->
+        PanelControlState(
+            searchQuery = query,
+            isSearchActive = searching,
+            activeTab = tab,
+            openGroupRef = groupRef,
+        )
+    }
 
     val uiState: StateFlow<LauncherUiState> = combine(
         appRepository.apps,
         layoutRepository.layout,
-        searchQuery,
-        activeTab,
-        openGroupRef,
-    ) { installedApps, layout, query, tab, groupRef ->
+        panelControls,
+    ) { installedApps, layout, controls ->
         val appsByKey = installedApps.associateBy { it.key }
         val reconciledPanel = PanelOperations.reconcilePanelItems(
             persistedItems = layout.panelItems,
@@ -86,7 +100,7 @@ class LauncherController(
             desktopItems = layout.desktopItems,
             installedApps = installedApps,
         )
-        val validGroupRef = when (groupRef) {
+        val validGroupRef = when (val groupRef = controls.openGroupRef) {
             is OpenGroupRef.PanelGroup -> groupRef.takeIf { ref ->
                 reconciledPanel.any { it is Item.Group && it.id == ref.groupId }
             }
@@ -97,19 +111,20 @@ class LauncherController(
 
             null -> null
         }
-        val filtered = if (query.isBlank()) {
+        val filtered = if (!controls.isSearchActive && controls.searchQuery.isBlank()) {
             emptyList()
         } else {
-            PanelOperations.filterApps(installedApps, query)
+            PanelOperations.filterApps(installedApps, controls.searchQuery)
         }
         LauncherUiState(
             appsByKey = appsByKey,
             panelItems = reconciledPanel,
             desktopItems = reconciledDesktop,
             desktopGrid = desktopGrid,
-            searchQuery = query,
+            searchQuery = controls.searchQuery,
+            isSearchActive = controls.isSearchActive,
             searchResults = filtered,
-            activeTab = tab,
+            activeTab = controls.activeTab,
             openGroupRef = validGroupRef,
         )
     }.stateIn(
@@ -118,14 +133,38 @@ class LauncherController(
         initialValue = LauncherUiState(desktopGrid = desktopGrid),
     )
 
+    private data class PanelControlState(
+        val searchQuery: String,
+        val isSearchActive: Boolean,
+        val activeTab: PanelTab,
+        val openGroupRef: OpenGroupRef?,
+    )
+
     fun launchApp(key: ComponentKey): Boolean = appRepository.launch(key)
 
     fun setSearchQuery(query: String) {
         searchQuery.value = query
+        if (query.isNotEmpty()) {
+            isSearchActive.value = true
+            activeTab.value = PanelTab.Apps
+        }
+    }
+
+    fun openSearch() {
+        activeTab.value = PanelTab.Apps
+        openGroupRef.value = null
+        isSearchActive.value = true
+    }
+
+    fun closeSearch() {
+        searchQuery.value = ""
+        isSearchActive.value = false
     }
 
     fun selectTab(tab: PanelTab) {
         activeTab.value = tab
+        isSearchActive.value = false
+        searchQuery.value = ""
         if (tab != PanelTab.Apps) {
             openGroupRef.value = null
         }

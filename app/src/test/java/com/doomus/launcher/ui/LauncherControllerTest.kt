@@ -141,11 +141,22 @@ class LauncherControllerTest {
         runCurrent()
         controller.uiState.first { it.panelItems.size == 2 }
 
+        controller.openSearch()
+        runCurrent()
+        val opened = controller.uiState.first { it.isSearchActive }
+        assertEquals(2, opened.searchResults.size)
+
         controller.setSearchQuery("cam")
         runCurrent()
         val state = controller.uiState.first { it.searchQuery == "cam" }
         assertEquals(listOf(camera), state.searchResults)
         assertEquals(2, state.panelItems.size)
+
+        controller.closeSearch()
+        runCurrent()
+        val closed = controller.uiState.first { !it.isSearchActive }
+        assertEquals("", closed.searchQuery)
+        assertTrue(closed.searchResults.isEmpty())
     }
 
     @Test

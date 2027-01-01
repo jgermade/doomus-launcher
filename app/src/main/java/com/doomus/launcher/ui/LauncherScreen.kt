@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -64,6 +66,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -105,6 +109,8 @@ import kotlinx.coroutines.launch
 private const val PANEL_COLUMNS = 4
 private val CLOSED_CONTENT_HEIGHT = 128.dp
 private val HALF_CONTENT_HEIGHT = 312.dp
+private val OPEN_TOP_MIN_CLEARANCE = 96.dp
+private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
 private val GROUP_EXIT_MARGIN = 24.dp
 private val EDGE_FLIP_THRESHOLD = 36.dp
 private const val EDGE_FLIP_DELAY_MS = 450L
@@ -268,8 +274,8 @@ fun LauncherScreen(
     // Deferring until dragSession == null keeps the initiating tile mounted during panel->desktop drags.
     LaunchedEffect(panelState.currentValue, dragSession == null) {
         if (panelState.currentValue == PanelDetent.Closed && dragSession == null) {
-            if (uiState.searchQuery.isNotEmpty()) {
-                controller.setSearchQuery("")
+            if (uiState.isSearchActive || uiState.searchQuery.isNotEmpty()) {
+                controller.closeSearch()
             }
             if (uiState.activeTab != PanelTab.Apps) {
                 controller.selectTab(PanelTab.Apps)
@@ -280,11 +286,11 @@ fun LauncherScreen(
         }
     }
 
-    // Intercept system back press: close group -> clear search -> collapse panel -> page 0 -> stay on home.
+    // Intercept system back press: close group -> close search -> collapse panel -> page 0 -> stay on home.
     BackHandler(enabled = true) {
         when {
             uiState.openGroupRef != null -> controller.closeGroup()
-            uiState.searchQuery.isNotEmpty() -> controller.setSearchQuery("")
+            uiState.isSearchActive || uiState.searchQuery.isNotEmpty() -> controller.closeSearch()
             panelState.currentValue != PanelDetent.Closed -> {
                 scope.launch { panelState.animateTo(PanelDetent.Closed) }
             }
@@ -641,12 +647,18 @@ fun LauncherScreen(
 
         val closedHeightPx = with(density) { CLOSED_CONTENT_HEIGHT.toPx() } + navBarBottomPx
         val halfHeightPx = (with(density) { HALF_CONTENT_HEIGHT.toPx() } + navBarBottomPx)
-            .coerceAtMost(maxHeightPx * 0.58f)
+            .coerceAtMost(maxHeightPx * 0.56f)
 
-        val openOffsetPx = statusBarTopPx
+        // Leave breathing space at the top when Open so the drawer stays comfortably reachable.
+        val openTopClearancePx = maxOf(
+            statusBarTopPx + with(density) { OPEN_TOP_MIN_CLEARANCE.toPx() },
+            maxHeightPx * OPEN_TOP_HEIGHT_FRACTION,
+        )
+        val openOffsetPx = openTopClearancePx.coerceAtMost((maxHeightPx - closedHeightPx).coerceAtLeast(0f))
         val closedOffsetPx = (maxHeightPx - closedHeightPx).coerceAtLeast(openOffsetPx)
         val halfOffsetPx = (maxHeightPx - halfHeightPx)
             .coerceIn(openOffsetPx, closedOffsetPx)
+        val panelSheetHeightDp = with(density) { (maxHeightPx - openOffsetPx).toDp() }
 
         val anchors = remember(openOffsetPx, halfOffsetPx, closedOffsetPx) {
             DraggableAnchors {
@@ -774,18 +786,33 @@ fun LauncherScreen(
         )
 
         // Subtle scrim intensifies as the panel opens over the desktop & wallpaper.
+        // Tapping the visible top space above the open drawer collapses it back to the dock.
         if (openProgress > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f * openProgress)),
+                    .background(Color.Black.copy(alpha = 0.52f * openProgress))
+                    .then(
+                        if (dragSession == null && openProgress > 0.25f) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    scope.launch { panelState.animateTo(PanelDetent.Closed) }
+                                },
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
         }
 
         // Layer 2: Unified Dock + Drawer panel driven by anchoredDraggable.
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(panelSheetHeightDp)
                 .offset { IntOffset(0, currentOffset.roundToInt()) }
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(Color(0xFF14171F).copy(alpha = 0.80f + 0.16f * openProgress))
@@ -866,29 +893,6 @@ fun LauncherScreen(
                 }
             }
 
-            // Search bar and Apps/Widgets tabs appear smoothly when the panel is open and not dragging.
-            AnimatedVisibility(
-                visible = isPanelOpen && !showDesktopDropZone,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    SearchBar(
-                        query = uiState.searchQuery,
-                        onQueryChange = controller::setSearchQuery,
-                    )
-                    PanelTabBar(
-                        activeTab = uiState.activeTab,
-                        onSelectTab = controller::selectTab,
-                    )
-                }
-            }
-
             when {
                 isPanelOpen && uiState.activeTab == PanelTab.Widgets -> {
                     WidgetsPlaceholder(
@@ -898,7 +902,7 @@ fun LauncherScreen(
                     )
                 }
 
-                isPanelOpen && uiState.searchQuery.isNotBlank() -> {
+                isPanelOpen && (uiState.isSearchActive || uiState.searchQuery.isNotBlank()) -> {
                     if (uiState.searchResults.isEmpty()) {
                         Box(
                             modifier = Modifier
@@ -973,7 +977,7 @@ fun LauncherScreen(
                             start = 12.dp,
                             end = 12.dp,
                             top = 4.dp,
-                            bottom = 24.dp,
+                            bottom = 16.dp,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1064,6 +1068,27 @@ fun LauncherScreen(
                     }
                 }
             }
+
+            // Bottom menu (Apps, Widgets, Search) pinned to the reachable bottom edge of the open panel.
+            AnimatedVisibility(
+                visible = isPanelOpen && !showDesktopDropZone,
+                enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+            ) {
+                PanelBottomMenu(
+                    activeTab = uiState.activeTab,
+                    isSearchActive = uiState.isSearchActive,
+                    searchQuery = uiState.searchQuery,
+                    onSelectTab = controller::selectTab,
+                    onOpenSearch = controller::openSearch,
+                    onSearchQueryChange = controller::setSearchQuery,
+                    onCloseSearch = controller::closeSearch,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
         }
 
         // Layer 3: Open group overlay (supports panel groups and desktop group shortcuts).
@@ -1134,17 +1159,85 @@ fun LauncherScreen(
 }
 
 @Composable
+private fun PanelBottomMenu(
+    activeTab: PanelTab,
+    isSearchActive: Boolean,
+    searchQuery: String,
+    onSelectTab: (PanelTab) -> Unit,
+    onOpenSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(isSearchActive) {
+        if (isSearchActive) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (isSearchActive) {
+            SearchBar(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+                onClose = onCloseSearch,
+                focusRequester = focusRequester,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0x26FFFFFF))
+                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(18.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PanelTabChip(
+                label = stringResource(R.string.tab_apps),
+                selected = !isSearchActive && activeTab == PanelTab.Apps,
+                onClick = { onSelectTab(PanelTab.Apps) },
+                modifier = Modifier.weight(1f),
+            )
+            PanelTabChip(
+                label = stringResource(R.string.tab_widgets),
+                selected = !isSearchActive && activeTab == PanelTab.Widgets,
+                onClick = { onSelectTab(PanelTab.Widgets) },
+                modifier = Modifier.weight(1f),
+            )
+            PanelTabChip(
+                label = stringResource(R.string.tab_search),
+                selected = isSearchActive,
+                onClick = {
+                    if (isSearchActive) onCloseSearch() else onOpenSearch()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0x28FFFFFF))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .background(Color(0x33FFFFFF))
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f)) {
@@ -1163,52 +1256,29 @@ private fun SearchBar(
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        if (query.isNotEmpty()) {
-            Spacer(modifier = Modifier.width(8.dp))
-            val clearDescription = stringResource(R.string.clear_search)
-            Text(
-                text = "✕",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { onQueryChange("") }
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                    .semantics { contentDescription = clearDescription },
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
             )
         }
-    }
-}
 
-@Composable
-private fun PanelTabBar(
-    activeTab: PanelTab,
-    onSelectTab: (PanelTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x1CFFFFFF))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        PanelTabChip(
-            label = stringResource(R.string.tab_apps),
-            selected = activeTab == PanelTab.Apps,
-            onClick = { onSelectTab(PanelTab.Apps) },
-            modifier = Modifier.weight(1f),
-        )
-        PanelTabChip(
-            label = stringResource(R.string.tab_widgets),
-            selected = activeTab == PanelTab.Widgets,
-            onClick = { onSelectTab(PanelTab.Widgets) },
-            modifier = Modifier.weight(1f),
+        Spacer(modifier = Modifier.width(8.dp))
+        val closeDescription = if (query.isNotEmpty()) {
+            stringResource(R.string.clear_search)
+        } else {
+            stringResource(R.string.close_search)
+        }
+        Text(
+            text = "✕",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable {
+                    if (query.isNotEmpty()) onQueryChange("") else onClose()
+                }
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .semantics { contentDescription = closeDescription },
         )
     }
 }

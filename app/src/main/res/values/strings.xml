@@ -7,6 +7,8 @@
     <string name="clear_search">Clear search</string>
     <string name="tab_apps">Apps</string>
     <string name="tab_widgets">Widgets</string>
+    <string name="tab_search">Search</string>
+    <string name="close_search">Close search</string>
     <string name="widgets_placeholder_title">Widgets</string>
     <string name="widgets_placeholder_body">Widget picker will be added in Phase 3.</string>
     <string name="group_name_placeholder">Group name</string>
