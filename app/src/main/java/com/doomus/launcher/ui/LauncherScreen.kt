@@ -1121,6 +1121,7 @@ fun LauncherScreen(
                 cacheVersion = cacheVersion,
                 dragSession = dragSession,
                 isPanelInteractive = openProgress > 0.1f,
+                onDesktopRowsMeasured = controller::setDesktopRows,
                 onGridBoundsChanged = { desktopGridBounds = it },
                 onRemoveZoneBoundsChanged = { removeZoneBounds = it },
                 onAppClick = ::launchWithFeedback,

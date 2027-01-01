@@ -210,14 +210,20 @@ class LauncherControllerTest {
         runCurrent()
         controller.uiState.first { it.drawerItems.size == 2 }
 
+        // Place shortcut on row 6 after screen measures 7 drawer-sized rows.
+        controller.setDesktopRows(7)
+        runCurrent()
+        val resizedGrid = controller.uiState.first { it.desktopGrid.rows == 7 }
+        assertEquals(7, resizedGrid.desktopGrid.rows)
+
         controller.addDesktopShortcut(
             item = Item.App(alpha.key),
-            desiredPlacement = Placement(page = 0, x = 1, y = 2, width = 1, height = 1),
+            desiredPlacement = Placement(page = 0, x = 1, y = 6, width = 1, height = 1),
         )
         runCurrent()
         val afterAdd = controller.uiState.first { it.desktopItems.size == 1 }
         assertEquals(
-            DesktopItem.Shortcut(Item.App(alpha.key), Placement(0, 1, 2, 1, 1)),
+            DesktopItem.Shortcut(Item.App(alpha.key), Placement(0, 1, 6, 1, 1)),
             afterAdd.desktopItems.first(),
         )
 

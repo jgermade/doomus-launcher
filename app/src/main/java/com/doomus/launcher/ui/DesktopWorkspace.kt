@@ -1,6 +1,5 @@
 package com.doomus.launcher.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
@@ -57,6 +58,10 @@ import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.Placement
+
+// Matches the panel grid pitch (PanelItemTile ~90dp + 6dp spacing) so desktop & drawer cells are identical.
+private val DESKTOP_ROW_HEIGHT = 96.dp
+private val DESKTOP_CELL_SPACING = 6.dp
 
 @Composable
 fun DesktopWorkspace(
@@ -69,6 +74,7 @@ fun DesktopWorkspace(
     cacheVersion: Long,
     dragSession: DragSession?,
     isPanelInteractive: Boolean,
+    onDesktopRowsMeasured: (Int) -> Unit,
     onGridBoundsChanged: (Rect) -> Unit,
     onRemoveZoneBoundsChanged: (Rect) -> Unit,
     onAppClick: (ComponentKey) -> Unit,
@@ -133,42 +139,59 @@ fun DesktopWorkspace(
             }
         }
 
-        // Multi-page cell-based desktop pager.
-        // Keep all pages composed during a desktop drag so flipping pages never cancels pointer input.
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = dragSession == null && !isPanelInteractive,
-            beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
+        // Measure available vertical space to fit whole drawer-sized rows (96.dp each).
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 12.dp)
-                .onGloballyPositioned { coords ->
-                    onGridBoundsChanged(coords.boundsInRoot())
-                },
-        ) { pageIndex ->
-            DesktopGridPage(
-                pageIndex = pageIndex,
-                desktopItems = desktopItems,
-                desktopGrid = desktopGrid,
-                appsByKey = appsByKey,
-                iconCache = iconCache,
-                cacheVersion = cacheVersion,
-                dragSession = dragSession,
-                previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
-                    it.page == pageIndex
-                },
-                pageFull = dragSession?.desktopPageFull == true &&
-                    pagerState.currentPage == pageIndex,
-                onAppClick = onAppClick,
-                onGroupClick = onGroupClick,
-                onStartDesktopDrag = { idx, item, w, h, pos ->
-                    currentOnStartDesktopDrag(idx, item, w, h, pos)
-                },
-                onDragMove = { currentOnDragMove(it) },
-                onDragEnd = { currentOnDragEnd() },
-                onDragCancel = { currentOnDragCancel() },
-            )
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val measuredRows = (maxHeight / DESKTOP_ROW_HEIGHT).toInt().coerceAtLeast(4)
+            SideEffect {
+                onDesktopRowsMeasured(measuredRows)
+            }
+            val effectiveRows = desktopGrid.rows
+            val gridHeight = DESKTOP_ROW_HEIGHT * effectiveRows
+
+            // Multi-page cell-based desktop pager sized to exact whole drawer-sized rows so
+            // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = dragSession == null && !isPanelInteractive,
+                beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(gridHeight)
+                    .onGloballyPositioned { coords ->
+                        onGridBoundsChanged(coords.boundsInRoot())
+                    },
+            ) { pageIndex ->
+                DesktopGridPage(
+                    pageIndex = pageIndex,
+                    desktopItems = desktopItems,
+                    desktopGrid = desktopGrid,
+                    cellHeight = DESKTOP_ROW_HEIGHT,
+                    desktopCellSpacing = DESKTOP_CELL_SPACING,
+                    appsByKey = appsByKey,
+                    iconCache = iconCache,
+                    cacheVersion = cacheVersion,
+                    dragSession = dragSession,
+                    previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
+                        it.page == pageIndex
+                    },
+                    pageFull = dragSession?.desktopPageFull == true &&
+                        pagerState.currentPage == pageIndex,
+                    onAppClick = onAppClick,
+                    onGroupClick = onGroupClick,
+                    onStartDesktopDrag = { idx, item, w, h, pos ->
+                        currentOnStartDesktopDrag(idx, item, w, h, pos)
+                    },
+                    onDragMove = { currentOnDragMove(it) },
+                    onDragEnd = { currentOnDragEnd() },
+                    onDragCancel = { currentOnDragCancel() },
+                )
+            }
         }
 
         // Page indicator dots when there is more than one page.
@@ -205,6 +228,8 @@ private fun DesktopGridPage(
     pageIndex: Int,
     desktopItems: List<DesktopItem>,
     desktopGrid: DesktopGridConfig,
+    cellHeight: Dp,
+    desktopCellSpacing: Dp,
     appsByKey: Map<ComponentKey, AppInfo>,
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
@@ -234,8 +259,9 @@ private fun DesktopGridPage(
                 },
             ),
     ) {
-        val cellWidth = maxWidth / desktopGrid.columns
-        val cellHeight = maxHeight / desktopGrid.rows
+        val totalHorizontalSpacing = desktopCellSpacing * (desktopGrid.columns - 1)
+        val cellWidth = (maxWidth - totalHorizontalSpacing) / desktopGrid.columns
+        val colStep = cellWidth + desktopCellSpacing
 
         // Subtle grid cell hints while dragging over the desktop.
         if (isDesktopDrag) {
@@ -243,12 +269,12 @@ private fun DesktopGridPage(
                 for (col in 0 until desktopGrid.columns) {
                     Box(
                         modifier = Modifier
-                            .offset(x = cellWidth * col, y = cellHeight * row)
+                            .offset(x = colStep * col, y = cellHeight * row)
                             .width(cellWidth)
                             .height(cellHeight)
-                            .padding(4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp)),
+                            .padding(vertical = 3.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp)),
                     )
                 }
             }
@@ -256,26 +282,28 @@ private fun DesktopGridPage(
 
         // Live drop slot preview matching the dragged item's exact cell span.
         if (previewPlacement != null) {
+            val previewWidth = cellWidth * previewPlacement.width +
+                desktopCellSpacing * (previewPlacement.width - 1)
             Box(
                 modifier = Modifier
                     .offset(
-                        x = cellWidth * previewPlacement.x,
+                        x = colStep * previewPlacement.x,
                         y = cellHeight * previewPlacement.y,
                     )
-                    .width(cellWidth * previewPlacement.width)
+                    .width(previewWidth)
                     .height(cellHeight * previewPlacement.height)
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .padding(vertical = 3.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                     .border(
                         width = 2.dp,
                         color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                     ),
             )
         }
 
-        // Render items belonging to this page at their exact cell coordinates & spans.
+        // Render items belonging to this page at exact drawer-matched cell coordinates & spans.
         desktopItems.forEachIndexed { globalIndex, desktopItem ->
             val placement = desktopItem.placement
             if (placement.page != pageIndex) return@forEachIndexed
@@ -283,16 +311,17 @@ private fun DesktopGridPage(
             val isBeingDragged =
                 (dragSession?.origin as? DragOrigin.Desktop)?.desktopIndex == globalIndex
             var itemBounds by remember { mutableStateOf(Rect.Zero) }
+            val itemWidth = cellWidth * placement.width +
+                desktopCellSpacing * (placement.width - 1)
 
             Box(
                 modifier = Modifier
                     .offset(
-                        x = cellWidth * placement.x,
+                        x = colStep * placement.x,
                         y = cellHeight * placement.y,
                     )
-                    .width(cellWidth * placement.width)
+                    .width(itemWidth)
                     .height(cellHeight * placement.height)
-                    .padding(4.dp)
                     .onGloballyPositioned { coords ->
                         itemBounds = coords.boundsInRoot()
                     }
@@ -346,7 +375,6 @@ private fun DesktopGridPage(
                     }
 
                     is DesktopItem.Widget -> {
-                        // Phase 3 will replace this placeholder with an interactive AppWidgetHostView.
                         val placeholderItem = Item.Group(
                             id = "widget-${desktopItem.appWidgetId}",
                             name = stringResource(
@@ -358,6 +386,7 @@ private fun DesktopGridPage(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .padding(vertical = 3.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(Color(0x991C2230))
                                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))

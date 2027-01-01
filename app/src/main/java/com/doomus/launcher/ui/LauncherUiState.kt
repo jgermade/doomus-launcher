@@ -87,13 +87,14 @@ class LauncherController(
     private val appRepository: AppRepository,
     private val layoutRepository: LayoutRepository,
     private val scope: CoroutineScope,
-    private val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
+    initialDesktopGrid: DesktopGridConfig = DesktopGridConfig(),
 ) {
     private val searchQuery = MutableStateFlow("")
     private val isSearchActive = MutableStateFlow(false)
     private val activeTab = MutableStateFlow(PanelTab.Apps)
     private val activeProfile = MutableStateFlow(AppProfileFilter.Personal)
     private val openGroupRef = MutableStateFlow<OpenGroupRef?>(null)
+    private val desktopGridFlow = MutableStateFlow(initialDesktopGrid)
 
     private val panelControls = combine(
         searchQuery,
@@ -115,7 +116,8 @@ class LauncherController(
         appRepository.apps,
         layoutRepository.layout,
         panelControls,
-    ) { installedApps, layout, controls ->
+        desktopGridFlow,
+    ) { installedApps, layout, controls, currentGrid ->
         val personalSerial = appRepository.personalUserSerial
         val appsByKey = installedApps.associateBy { it.key }
         val hasWorkProfile = installedApps.any { it.key.userSerial != personalSerial }
@@ -173,7 +175,7 @@ class LauncherController(
             hasWorkProfile = hasWorkProfile,
             activeProfile = effectiveProfile,
             desktopItems = reconciledDesktop,
-            desktopGrid = desktopGrid,
+            desktopGrid = currentGrid,
             searchQuery = controls.searchQuery,
             isSearchActive = controls.isSearchActive,
             searchResults = filtered,
@@ -183,7 +185,7 @@ class LauncherController(
     }.stateIn(
         scope = scope,
         started = SharingStarted.Eagerly,
-        initialValue = LauncherUiState(desktopGrid = desktopGrid),
+        initialValue = LauncherUiState(desktopGrid = initialDesktopGrid),
     )
 
     private data class PanelControlState(
@@ -387,15 +389,23 @@ class LauncherController(
         mutatePinned { panel -> PinnedPanelOperations.renameGroup(panel, groupId, newName) }
     }
 
+    fun setDesktopRows(rows: Int) {
+        val clamped = rows.coerceAtLeast(4)
+        val current = desktopGridFlow.value
+        if (current.rows != clamped) {
+            desktopGridFlow.value = current.copy(rows = clamped)
+        }
+    }
+
     fun addDesktopShortcut(item: Item, desiredPlacement: Placement) {
         mutateDesktop { items ->
-            DesktopOperations.addShortcut(items, item, desiredPlacement, desktopGrid)
+            DesktopOperations.addShortcut(items, item, desiredPlacement, desktopGridFlow.value)
         }
     }
 
     fun moveDesktopItem(index: Int, desiredPlacement: Placement) {
         mutateDesktop { items ->
-            DesktopOperations.moveItem(items, index, desiredPlacement, desktopGrid)
+            DesktopOperations.moveItem(items, index, desiredPlacement, desktopGridFlow.value)
         }
     }
 
