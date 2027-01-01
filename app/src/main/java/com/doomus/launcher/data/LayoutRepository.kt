@@ -7,6 +7,7 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
+import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
 import java.io.InputStream
@@ -55,6 +56,18 @@ class LayoutRepository(
     suspend fun updatePanelItems(transform: (List<Item>) -> List<Item>) {
         dataStore.updateData { current ->
             current.copy(panelItems = transform(current.panelItems))
+        }
+    }
+
+    suspend fun setDesktopItems(items: List<DesktopItem>) {
+        dataStore.updateData { current ->
+            current.copy(desktopItems = items)
+        }
+    }
+
+    suspend fun updateDesktopItems(transform: (List<DesktopItem>) -> List<DesktopItem>) {
+        dataStore.updateData { current ->
+            current.copy(desktopItems = transform(current.desktopItems))
         }
     }
 

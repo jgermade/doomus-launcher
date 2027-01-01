@@ -12,4 +12,7 @@
     <string name="group_name_placeholder">Group name</string>
     <string name="close_group">Close group</string>
     <string name="drag_handle_description">Drag panel handle</string>
+    <string name="desktop_drop_zone">Move to Desktop</string>
+    <string name="desktop_remove_zone">Remove from Desktop</string>
+    <string name="desktop_widget_placeholder">Widget #%1$d</string>
 </resources>

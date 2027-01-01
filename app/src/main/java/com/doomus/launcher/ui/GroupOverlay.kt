@@ -67,6 +67,7 @@ fun GroupOverlay(
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
     dragSession: DragSession?,
+    editable: Boolean = true,
     onCardBoundsChanged: (Rect) -> Unit,
     onCellBoundsChanged: (Int, CellBounds) -> Unit,
     onAppClick: (ComponentKey) -> Unit,
@@ -137,46 +138,58 @@ fun GroupOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicTextField(
-                    value = editableName,
-                    onValueChange = { updated ->
-                        editableName = updated
-                        onRenameGroup(updated)
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.titleMedium.copy(
+                if (editable) {
+                    BasicTextField(
+                        value = editableName,
+                        onValueChange = { updated ->
+                            editableName = updated
+                            onRenameGroup(updated)
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                onRenameGroup(editableName)
+                                focusManager.clearFocus()
+                            },
+                        ),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0x22FFFFFF))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (editableName.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.group_name_placeholder),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        text = group.name,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            onRenameGroup(editableName)
-                            focusManager.clearFocus()
-                        },
-                    ),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x22FFFFFF))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (editableName.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.group_name_placeholder),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -228,24 +241,30 @@ fun GroupOverlay(
                             .clickable(enabled = dragSession == null) {
                                 onAppClick(appKey)
                             }
-                            .pointerInput(group.id, appKey, index) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { localOffset ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        val rootPos = Offset(
-                                            x = tileBounds.left + localOffset.x,
-                                            y = tileBounds.top + localOffset.y,
+                            .then(
+                                if (editable) {
+                                    Modifier.pointerInput(group.id, appKey, index) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { localOffset ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                val rootPos = Offset(
+                                                    x = tileBounds.left + localOffset.x,
+                                                    y = tileBounds.top + localOffset.y,
+                                                )
+                                                currentOnStartGroupAppDrag(index, appKey, rootPos)
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                currentOnDragMove(dragAmount)
+                                            },
+                                            onDragEnd = { currentOnDragEnd() },
+                                            onDragCancel = { currentOnDragCancel() },
                                         )
-                                        currentOnStartGroupAppDrag(index, appKey, rootPos)
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        currentOnDragMove(dragAmount)
-                                    },
-                                    onDragEnd = { currentOnDragEnd() },
-                                    onDragCancel = { currentOnDragCancel() },
-                                )
-                            }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .padding(vertical = 8.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

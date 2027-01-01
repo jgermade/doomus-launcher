@@ -105,10 +105,10 @@ sealed interface DesktopItem {
 **Exit criterion:** grouping and reordering feel reliable, with no accidental groups.
 
 ### Phase 2: Desktop
-- [ ] Cell-based grid supporting variable item sizes
-- [ ] Multi-page pager
-- [ ] Transition drop zone from panel to desktop (root drag overlay)
-- [ ] Move and remove desktop items
+- [x] Cell-based grid supporting variable item sizes
+- [x] Multi-page pager
+- [x] Transition drop zone from panel to desktop (root drag overlay)
+- [x] Move and remove desktop items
 
 ### Phase 3: Widgets
 - [ ] Widget picker tab inside the panel

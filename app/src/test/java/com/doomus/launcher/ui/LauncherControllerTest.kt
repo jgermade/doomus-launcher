@@ -9,8 +9,10 @@ import com.doomus.launcher.data.LayoutRepository
 import com.doomus.launcher.data.PackageChangeEvent
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.ComponentKey
+import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
+import com.doomus.launcher.model.Placement
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -144,5 +146,63 @@ class LauncherControllerTest {
         val state = controller.uiState.first { it.searchQuery == "cam" }
         assertEquals(listOf(camera), state.searchResults)
         assertEquals(2, state.panelItems.size)
+    }
+
+    @Test
+    fun desktopOperations_addMoveAndRemoveWithoutAffectingPanelItems() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val alpha = app("a", "Alpha")
+        val beta = app("b", "Beta")
+
+        val appRepo = AppRepository(
+            appSource = FakeAppSource(listOf(alpha, beta)),
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+        )
+        val layoutRepo = LayoutRepository(
+            DataStoreFactory.create(
+                serializer = LauncherLayoutSerializer,
+                corruptionHandler = ReplaceFileCorruptionHandler { LauncherLayout() },
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("desktop_controller_layout.json") },
+            ),
+        )
+        val controller = LauncherController(
+            appRepository = appRepo,
+            layoutRepository = layoutRepo,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        controller.uiState.first { it.panelItems.size == 2 }
+
+        // Place shortcut on page 0.
+        controller.addDesktopShortcut(
+            item = Item.App(alpha.key),
+            desiredPlacement = Placement(page = 0, x = 1, y = 2, width = 1, height = 1),
+        )
+        runCurrent()
+        val afterAdd = controller.uiState.first { it.desktopItems.size == 1 }
+        assertEquals(
+            DesktopItem.Shortcut(Item.App(alpha.key), Placement(0, 1, 2, 1, 1)),
+            afterAdd.desktopItems.first(),
+        )
+
+        // Move shortcut to page 1.
+        controller.moveDesktopItem(
+            index = 0,
+            desiredPlacement = Placement(page = 1, x = 2, y = 3, width = 1, height = 1),
+        )
+        runCurrent()
+        val afterMove = controller.uiState.first {
+            it.desktopItems.firstOrNull()?.placement?.page == 1
+        }
+        assertEquals(Placement(1, 2, 3, 1, 1), afterMove.desktopItems.first().placement)
+
+        // Remove from desktop: panel must still retain all apps.
+        controller.removeDesktopItem(0)
+        runCurrent()
+        val afterRemove = controller.uiState.first { it.desktopItems.isEmpty() }
+        assertEquals(2, afterRemove.panelItems.size)
+        assertTrue(layoutRepo.layout.first().desktopItems.isEmpty())
     }
 }

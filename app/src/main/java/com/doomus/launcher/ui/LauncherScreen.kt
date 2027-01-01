@@ -3,6 +3,7 @@ package com.doomus.launcher.ui
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -11,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
@@ -34,7 +36,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -42,6 +43,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -53,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,10 +92,12 @@ import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.model.CellBounds
 import com.doomus.launcher.model.ComponentKey
+import com.doomus.launcher.model.DesktopOperations
 import com.doomus.launcher.model.DragHoverTarget
 import com.doomus.launcher.model.DragTargetResolver
 import com.doomus.launcher.model.HoverDwellState
 import com.doomus.launcher.model.Item
+import com.doomus.launcher.model.Placement
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,6 +106,8 @@ private const val PANEL_COLUMNS = 4
 private val CLOSED_CONTENT_HEIGHT = 128.dp
 private val HALF_CONTENT_HEIGHT = 312.dp
 private val GROUP_EXIT_MARGIN = 24.dp
+private val EDGE_FLIP_THRESHOLD = 36.dp
+private const val EDGE_FLIP_DELAY_MS = 450L
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -131,8 +138,21 @@ fun LauncherScreen(
     val panelCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     val groupCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
     var groupCardBounds by remember { mutableStateOf(Rect.Zero) }
+    var desktopDropZoneBounds by remember { mutableStateOf(Rect.Zero) }
+    var desktopGridBounds by remember { mutableStateOf(Rect.Zero) }
+    var removeZoneBounds by remember { mutableStateOf(Rect.Zero) }
+    var screenWidthPx by remember { mutableFloatStateOf(0f) }
+    var currentPanelTopPx by remember { mutableFloatStateOf(0f) }
 
     val groupExitMarginPx = with(density) { GROUP_EXIT_MARGIN.toPx() }
+    val edgeFlipThresholdPx = with(density) { EDGE_FLIP_THRESHOLD.toPx() }
+
+    val isDesktopDrag = dragSession?.isDesktopDrag == true
+    val pageCount = DesktopOperations.pageCount(
+        items = uiState.desktopItems,
+        includeTrailingPage = isDesktopDrag,
+    )
+    val pagerState = rememberPagerState(initialPage = 0) { pageCount }
 
     // Clear stale cell bounds when item count shrinks.
     LaunchedEffect(uiState.panelItems.size) {
@@ -149,11 +169,13 @@ fun LauncherScreen(
     LaunchedEffect(
         dragSession?.dwellState?.candidateIndex,
         dragSession?.dwellState?.enteredAtMs,
-        uiState.openGroupId,
+        uiState.openGroupRef,
+        dragSession?.isDesktopDrag,
     ) {
         val session = dragSession ?: return@LaunchedEffect
+        if (session.isDesktopDrag) return@LaunchedEffect
         val candidateIdx = session.dwellState.candidateIndex ?: return@LaunchedEffect
-        if (uiState.openGroupId != null && !session.hideOriginGroupVisual) return@LaunchedEffect
+        if (uiState.openGroupRef != null && !session.hideOriginGroupVisual) return@LaunchedEffect
 
         val remaining = DragTargetResolver.GROUP_HOVER_MS -
             (SystemClock.uptimeMillis() - session.dwellState.enteredAtMs).coerceAtLeast(0L)
@@ -162,7 +184,9 @@ fun LauncherScreen(
         }
 
         val latest = dragSession ?: return@LaunchedEffect
-        if (latest.dwellState.candidateIndex != candidateIdx) return@LaunchedEffect
+        if (latest.isDesktopDrag || latest.dwellState.candidateIndex != candidateIdx) {
+            return@LaunchedEffect
+        }
         val targetItem = uiState.panelItems.getOrNull(candidateIdx) ?: return@LaunchedEffect
 
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -192,9 +216,58 @@ fun LauncherScreen(
         }
     }
 
-    // Ensure the dock (row 0) is always visible and search/widgets reset when panel closes.
-    LaunchedEffect(panelState.currentValue) {
-        if (panelState.currentValue == PanelDetent.Closed) {
+    // Auto-flip desktop pages when holding a dragged item near the left/right screen edges.
+    LaunchedEffect(dragSession?.edgeFlipDirection, pagerState.currentPage, pageCount) {
+        val session = dragSession ?: return@LaunchedEffect
+        val edge = session.edgeFlipDirection ?: return@LaunchedEffect
+        if (!session.isDesktopDrag) return@LaunchedEffect
+
+        val targetPage = when (edge) {
+            DragEdge.Left -> pagerState.currentPage - 1
+            DragEdge.Right -> pagerState.currentPage + 1
+        }
+        if (targetPage !in 0 until pageCount) return@LaunchedEffect
+
+        delay(EDGE_FLIP_DELAY_MS)
+        val latest = dragSession ?: return@LaunchedEffect
+        if (latest.edgeFlipDirection != edge) return@LaunchedEffect
+
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        pagerState.animateScrollToPage(targetPage)
+
+        // Refresh drop preview on the newly selected page.
+        val afterFlip = dragSession ?: return@LaunchedEffect
+        val desired = DesktopOperations.pixelToPlacement(
+            gridLeft = desktopGridBounds.left,
+            gridTop = desktopGridBounds.top,
+            gridRight = desktopGridBounds.right,
+            gridBottom = desktopGridBounds.bottom,
+            x = afterFlip.pointerRoot.x,
+            y = afterFlip.pointerRoot.y,
+            page = targetPage,
+            widthCells = afterFlip.widthCells,
+            heightCells = afterFlip.heightCells,
+            grid = uiState.desktopGrid,
+        )
+        val excludeIdx = (afterFlip.origin as? DragOrigin.Desktop)?.desktopIndex
+        val resolved = desired?.let {
+            DesktopOperations.findNearestAvailablePlacement(
+                items = uiState.desktopItems,
+                desired = it,
+                grid = uiState.desktopGrid,
+                excludeIndex = excludeIdx,
+            )
+        }
+        dragSession = afterFlip.copy(
+            desktopPreviewPlacement = resolved,
+            desktopPageFull = desired != null && resolved == null,
+        )
+    }
+
+    // Reset dock scroll, search, and tab once the panel is closed AND no drag is active.
+    // Deferring until dragSession == null keeps the initiating tile mounted during panel->desktop drags.
+    LaunchedEffect(panelState.currentValue, dragSession == null) {
+        if (panelState.currentValue == PanelDetent.Closed && dragSession == null) {
             if (uiState.searchQuery.isNotEmpty()) {
                 controller.setSearchQuery("")
             }
@@ -207,13 +280,16 @@ fun LauncherScreen(
         }
     }
 
-    // Intercept system back press: close group -> clear search -> collapse panel -> stay on home.
+    // Intercept system back press: close group -> clear search -> collapse panel -> page 0 -> stay on home.
     BackHandler(enabled = true) {
         when {
-            uiState.openGroupId != null -> controller.closeGroup()
+            uiState.openGroupRef != null -> controller.closeGroup()
             uiState.searchQuery.isNotEmpty() -> controller.setSearchQuery("")
             panelState.currentValue != PanelDetent.Closed -> {
                 scope.launch { panelState.animateTo(PanelDetent.Closed) }
+            }
+            pagerState.currentPage != 0 -> {
+                scope.launch { pagerState.animateScrollToPage(0) }
             }
         }
     }
@@ -230,11 +306,99 @@ fun LauncherScreen(
         }
     }
 
+    fun computeDesktopPreview(
+        pointerRoot: Offset,
+        widthCells: Int,
+        heightCells: Int,
+        excludeIndex: Int?,
+    ): Pair<Placement?, Boolean> {
+        val desired = DesktopOperations.pixelToPlacement(
+            gridLeft = desktopGridBounds.left,
+            gridTop = desktopGridBounds.top,
+            gridRight = desktopGridBounds.right,
+            gridBottom = desktopGridBounds.bottom,
+            x = pointerRoot.x,
+            y = pointerRoot.y,
+            page = pagerState.currentPage,
+            widthCells = widthCells,
+            heightCells = heightCells,
+            grid = uiState.desktopGrid,
+        ) ?: return null to false
+
+        val resolved = DesktopOperations.findNearestAvailablePlacement(
+            items = uiState.desktopItems,
+            desired = desired,
+            grid = uiState.desktopGrid,
+            excludeIndex = excludeIndex,
+        )
+        return resolved to (resolved == null)
+    }
+
+    fun resolveEdgeDirection(x: Float): DragEdge? = when {
+        screenWidthPx <= 0f -> null
+        x < edgeFlipThresholdPx && pagerState.currentPage > 0 -> DragEdge.Left
+        x > screenWidthPx - edgeFlipThresholdPx && pagerState.currentPage < pageCount - 1 ->
+            DragEdge.Right
+        else -> null
+    }
+
+    fun transitionDragToDesktop(current: DragSession, nextPos: Offset) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val sourcePanelIndex = (current.origin as? DragOrigin.Panel)?.index
+        val (preview, full) = computeDesktopPreview(
+            pointerRoot = nextPos,
+            widthCells = 1,
+            heightCells = 1,
+            excludeIndex = null,
+        )
+        dragSession = current.copy(
+            origin = DragOrigin.PanelToDesktop(sourcePanelIndex),
+            pointerRoot = nextPos,
+            hoverTarget = DragHoverTarget.None,
+            dwellState = HoverDwellState(),
+            groupDropIndex = null,
+            hoveringDesktopZone = false,
+            desktopPreviewPlacement = preview,
+            desktopPageFull = full,
+            edgeFlipDirection = resolveEdgeDirection(nextPos.x),
+        )
+        if (panelState.targetValue != PanelDetent.Closed) {
+            scope.launch { panelState.animateTo(PanelDetent.Closed) }
+        }
+    }
+
     fun updateDragPointer(delta: Offset) {
         val current = dragSession ?: return
         val nextPos = current.pointerRoot + delta
         val openGroup = uiState.openGroup
         val now = SystemClock.uptimeMillis()
+
+        // Case 0: Active drag on the Desktop (either existing desktop item or transitioned from panel).
+        if (current.isDesktopDrag) {
+            val isExistingDesktop = current.origin is DragOrigin.Desktop
+            val overRemove = isExistingDesktop &&
+                removeZoneBounds != Rect.Zero &&
+                removeZoneBounds.contains(nextPos)
+            val excludeIdx = (current.origin as? DragOrigin.Desktop)?.desktopIndex
+            val (preview, full) = if (overRemove) {
+                null to false
+            } else {
+                computeDesktopPreview(
+                    pointerRoot = nextPos,
+                    widthCells = current.widthCells,
+                    heightCells = current.heightCells,
+                    excludeIndex = excludeIdx,
+                )
+            }
+            dragSession = current.copy(
+                pointerRoot = nextPos,
+                hoveringRemoveZone = overRemove,
+                desktopPreviewPlacement = preview,
+                desktopPageFull = full,
+                edgeFlipDirection = if (overRemove) null else resolveEdgeDirection(nextPos.x),
+            )
+            return
+        }
 
         // Case 1: Dragging inside an open group card (either reordering or about to drop in).
         if (openGroup != null && !current.hideOriginGroupVisual) {
@@ -304,7 +468,16 @@ fun LauncherScreen(
             return
         }
 
-        // Case 2: Dragging over the main panel grid.
+        // Case 2: Check "Desktop" transition zone (top bar when panel open/half, or above panel edge).
+        val enteredDesktopZone =
+            (desktopDropZoneBounds != Rect.Zero && desktopDropZoneBounds.contains(nextPos)) ||
+                (currentPanelTopPx > 0f && nextPos.y < currentPanelTopPx - 8f)
+        if (enteredDesktopZone) {
+            transitionDragToDesktop(current, nextPos)
+            return
+        }
+
+        // Case 3: Dragging over the main panel grid.
         val draggedIndex = (current.origin as? DragOrigin.Panel)?.index
         val (target, nextDwell) = DragTargetResolver.resolve(
             draggedItem = current.item,
@@ -329,6 +502,32 @@ fun LauncherScreen(
         val draggedApp = session.item as? Item.App
 
         when (val origin = session.origin) {
+            is DragOrigin.PanelToDesktop -> {
+                val placement = session.desktopPreviewPlacement
+                if (placement != null) {
+                    controller.addDesktopShortcut(session.item, placement)
+                }
+                if (session.hideOriginGroupVisual) {
+                    controller.closeGroup()
+                }
+            }
+
+            is DragOrigin.Desktop -> {
+                when {
+                    session.hoveringRemoveZone -> {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        controller.removeDesktopItem(origin.desktopIndex)
+                    }
+
+                    session.desktopPreviewPlacement != null -> {
+                        controller.moveDesktopItem(
+                            index = origin.desktopIndex,
+                            desiredPlacement = session.desktopPreviewPlacement,
+                        )
+                    }
+                }
+            }
+
             is DragOrigin.Panel -> {
                 if (openGroup != null && draggedApp != null) {
                     controller.insertAppIntoGroup(
@@ -433,12 +632,12 @@ fun LauncherScreen(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
     ) {
-        val statusBarTopPx = with(density) {
-            WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
-        }
+        val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val statusBarTopPx = with(density) { statusBarTopDp.toPx() }
         val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val navBarBottomPx = with(density) { navBarBottomDp.toPx() }
         val maxHeightPx = with(density) { maxHeight.toPx() }
+        val maxWidthPx = with(density) { maxWidth.toPx() }
 
         val closedHeightPx = with(density) { CLOSED_CONTENT_HEIGHT.toPx() } + navBarBottomPx
         val halfHeightPx = (with(density) { HALF_CONTENT_HEIGHT.toPx() } + navBarBottomPx)
@@ -457,17 +656,23 @@ fun LauncherScreen(
             }
         }
 
+        val currentOffset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
         SideEffect {
             panelState.updateAnchors(anchors)
+            screenWidthPx = maxWidthPx
+            currentPanelTopPx = currentOffset
         }
 
-        val currentOffset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
         val openProgress = if (closedOffsetPx > openOffsetPx) {
             ((closedOffsetPx - currentOffset) / (closedOffsetPx - openOffsetPx)).coerceIn(0f, 1f)
         } else {
             1f
         }
         val isPanelOpen = panelState.targetValue == PanelDetent.Open || openProgress > 0.7f
+        val showDesktopDropZone = dragSession != null &&
+            !isDesktopDrag &&
+            (openProgress > 0.15f) &&
+            (uiState.openGroupRef == null || dragSession?.hideOriginGroupVisual == true)
 
         // Coordinate vertical scroll between the panel sheet and the inner app grid.
         val nestedScrollConnection = remember(panelState, gridState, openOffsetPx, closedOffsetPx) {
@@ -480,12 +685,10 @@ fun LauncherScreen(
                         gridState.firstVisibleItemScrollOffset == 0
 
                     return when {
-                        // Swiping up expands the panel before scrolling the grid.
                         deltaY < 0f && offset > openOffsetPx + 0.5f -> {
                             val consumed = panelState.dispatchRawDelta(deltaY)
                             Offset(0f, consumed)
                         }
-                        // Swiping down when grid is at top collapses the panel.
                         deltaY > 0f && gridAtTop && offset < closedOffsetPx - 0.5f -> {
                             val consumed = panelState.dispatchRawDelta(deltaY)
                             Offset(0f, consumed)
@@ -525,14 +728,61 @@ fun LauncherScreen(
             }
         }
 
-        // Background scrim intensifies gently as the panel opens over the wallpaper.
-        Box(
+        // Layer 1: Multi-page Desktop workspace (behind the unified panel).
+        DesktopWorkspace(
+            pagerState = pagerState,
+            pageCount = pageCount,
+            desktopItems = uiState.desktopItems,
+            desktopGrid = uiState.desktopGrid,
+            appsByKey = uiState.appsByKey,
+            iconCache = iconCache,
+            cacheVersion = cacheVersion,
+            dragSession = dragSession,
+            isPanelInteractive = openProgress > 0.1f,
+            onGridBoundsChanged = { desktopGridBounds = it },
+            onRemoveZoneBoundsChanged = { removeZoneBounds = it },
+            onAppClick = ::launchWithFeedback,
+            onGroupClick = controller::openDesktopGroup,
+            onStartDesktopDrag = { desktopIndex, item, widthCells, heightCells, pointerRoot ->
+                val (preview, full) = computeDesktopPreview(
+                    pointerRoot = pointerRoot,
+                    widthCells = widthCells,
+                    heightCells = heightCells,
+                    excludeIndex = desktopIndex,
+                )
+                dragSession = DragSession(
+                    item = item,
+                    origin = DragOrigin.Desktop(
+                        desktopIndex = desktopIndex,
+                        widthCells = widthCells,
+                        heightCells = heightCells,
+                    ),
+                    pointerRoot = pointerRoot,
+                    desktopPreviewPlacement = preview,
+                    desktopPageFull = full,
+                )
+            },
+            onDragMove = ::updateDragPointer,
+            onDragEnd = ::finishDrag,
+            onDragCancel = { dragSession = null },
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.12f + 0.45f * openProgress)),
+                .padding(
+                    top = statusBarTopDp,
+                    bottom = CLOSED_CONTENT_HEIGHT + navBarBottomDp,
+                ),
         )
 
-        // Unified Dock + Drawer panel driven by anchoredDraggable.
+        // Subtle scrim intensifies as the panel opens over the desktop & wallpaper.
+        if (openProgress > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.52f * openProgress)),
+            )
+        }
+
+        // Layer 2: Unified Dock + Drawer panel driven by anchoredDraggable.
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -574,9 +824,51 @@ fun LauncherScreen(
                 )
             }
 
-            // Search bar and Apps/Widgets tabs appear smoothly when the panel is open.
+            // "Move to Desktop" transition bar: dragging an item here collapses the panel without releasing.
             AnimatedVisibility(
-                visible = isPanelOpen,
+                visible = showDesktopDropZone,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                val zoneColor by animateColorAsState(
+                    targetValue = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    label = "desktopZoneBg",
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .onGloballyPositioned { coords ->
+                            desktopDropZoneBounds = coords.boundsInRoot()
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(zoneColor)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(18.dp),
+                        )
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.desktop_drop_zone),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            if (!showDesktopDropZone) {
+                SideEffect {
+                    desktopDropZoneBounds = Rect.Zero
+                }
+            }
+
+            // Search bar and Apps/Widgets tabs appear smoothly when the panel is open and not dragging.
+            AnimatedVisibility(
+                visible = isPanelOpen && !showDesktopDropZone,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
@@ -696,13 +988,17 @@ fun LauncherScreen(
                                 }
                             },
                         ) { index, item ->
-                            val isDragged =
-                                (dragSession?.origin as? DragOrigin.Panel)?.index == index
+                            val isDragged = when (val origin = dragSession?.origin) {
+                                is DragOrigin.Panel -> origin.index == index
+                                is DragOrigin.PanelToDesktop -> origin.sourcePanelIndex == index
+                                else -> false
+                            }
                             val hover = dragSession?.hoverTarget
-                            val isGroupArmed = hover is DragHoverTarget.GroupCandidate &&
+                            val isGroupArmed = !isDesktopDrag &&
+                                hover is DragHoverTarget.GroupCandidate &&
                                 hover.targetIndex == index &&
                                 hover.armed
-                            val isReorderTarget = !isDragged && (
+                            val isReorderTarget = !isDesktopDrag && !isDragged && (
                                 (hover is DragHoverTarget.Reorder && hover.targetIndex == index) ||
                                     (hover is DragHoverTarget.GroupCandidate &&
                                         hover.targetIndex == index &&
@@ -770,7 +1066,7 @@ fun LauncherScreen(
             }
         }
 
-        // Open group overlay (supports inline rename, internal reorder, and dragging apps out).
+        // Layer 3: Open group overlay (supports panel groups and desktop group shortcuts).
         val openGroup = uiState.openGroup
         if (openGroup != null) {
             GroupOverlay(
@@ -779,6 +1075,7 @@ fun LauncherScreen(
                 iconCache = iconCache,
                 cacheVersion = cacheVersion,
                 dragSession = dragSession,
+                editable = uiState.isOpenGroupEditable,
                 onCardBoundsChanged = { groupCardBounds = it },
                 onCellBoundsChanged = { idx, bounds -> groupCellBounds[idx] = bounds },
                 onAppClick = { key ->
@@ -786,7 +1083,9 @@ fun LauncherScreen(
                     launchWithFeedback(key)
                 },
                 onRenameGroup = { newName ->
-                    controller.renameGroup(openGroup.id, newName)
+                    if (uiState.isOpenGroupEditable) {
+                        controller.renameGroup(openGroup.id, newName)
+                    }
                 },
                 onDismiss = controller::closeGroup,
                 onStartGroupAppDrag = { appIndex, appKey, pointerRoot ->
@@ -807,7 +1106,7 @@ fun LauncherScreen(
             )
         }
 
-        // Root-level floating preview of the currently dragged item.
+        // Layer 4: Root-level floating preview of the currently dragged item.
         val activeDrag = dragSession
         if (activeDrag != null) {
             val halfPreviewPx = with(density) { 42.dp.toPx() }
