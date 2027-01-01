@@ -10,6 +10,7 @@ import com.doomus.launcher.data.LauncherAppsSource
 import com.doomus.launcher.data.LauncherIconLoader
 import com.doomus.launcher.data.LayoutRepository
 import com.doomus.launcher.data.WidgetHostController
+import com.doomus.launcher.model.CustomIconSpec
 import com.doomus.launcher.ui.LauncherController
 import com.doomus.launcher.widgets.DoomusWidgetStyle
 import com.doomus.launcher.widgets.DoomusWidgetStyleConfig
@@ -26,6 +27,8 @@ class DoomusApplication : Application() {
 
     lateinit var iconPackManager: IconPackManager
         private set
+
+    private lateinit var launcherIconLoader: LauncherIconLoader
 
     lateinit var iconCache: IconCache<ImageBitmap>
         private set
@@ -46,8 +49,9 @@ class DoomusApplication : Application() {
         super.onCreate()
         val densityDpi = resources.displayMetrics.densityDpi
         iconPackManager = IconPackManager(context = this)
+        launcherIconLoader = LauncherIconLoader(this, iconPackManager = iconPackManager)
         iconCache = IconCache(
-            loader = LauncherIconLoader(this, iconPackManager = iconPackManager),
+            loader = launcherIconLoader,
             initialDensityDpi = densityDpi,
         )
         appRepository = AppRepository(
@@ -77,6 +81,35 @@ class DoomusApplication : Application() {
                     val changed = iconPackManager.setActivePack(packPackage)
                     if (changed) {
                         iconCache.clear()
+                    }
+                }
+        }
+
+        applicationScope.launch {
+            var previousCustomIcons: Map<String, CustomIconSpec> = emptyMap()
+            var previousAccent: Long? = null
+            layoutRepository.layout
+                .map { it.customIcons to it.appearance.accentColor }
+                .distinctUntilChanged()
+                .collect { (customIcons, accentColor) ->
+                    val accentChanged = previousAccent != null && previousAccent != accentColor
+                    val changedKeys = (previousCustomIcons.keys + customIcons.keys).filter { k ->
+                        previousCustomIcons[k] != customIcons[k] ||
+                            (accentChanged && customIcons[k] == CustomIconSpec.Monochrome)
+                    }
+                    launcherIconLoader.customIcons = customIcons
+                    launcherIconLoader.accentColorArgb = accentColor.toInt()
+                    previousCustomIcons = customIcons
+                    previousAccent = accentColor
+                    if (changedKeys.isNotEmpty()) {
+                        for (storageKey in changedKeys) {
+                            val parts = storageKey.split('/', limit = 3)
+                            val serial = parts.getOrNull(0)?.toLongOrNull()
+                            val pkg = parts.getOrNull(1)
+                            if (serial != null && !pkg.isNullOrBlank()) {
+                                iconCache.invalidatePackage(pkg, serial)
+                            }
+                        }
                     }
                 }
         }

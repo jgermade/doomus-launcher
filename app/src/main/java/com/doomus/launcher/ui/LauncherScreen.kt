@@ -210,6 +210,7 @@ fun LauncherScreen(
     var pendingScrollToPage by remember { mutableStateOf<Int?>(null) }
     var appContextMenu by remember { mutableStateOf<AppContextMenuState?>(null) }
     var contextMenuFingerDown by remember { mutableStateOf(false) }
+    var iconPickerTarget by remember { mutableStateOf<Pair<ComponentKey, String>?>(null) }
     var desktopContextMenu by remember { mutableStateOf<DesktopContextMenuState?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf(SettingsSection.General) }
@@ -2715,6 +2716,13 @@ fun LauncherScreen(
                     }
                 },
                 onAppInfoClick = controller::openAppInfo,
+                onChangeIconClick = if (iconPackManager != null) {
+                    { key ->
+                        iconPickerTarget = key to menuState.label
+                    }
+                } else {
+                    null
+                },
                 onPinToDockClick = { key -> controller.pinToFirstFreeSlot(Item.App(key)) },
                 onUnpinClick = controller::unpinSlot,
                 onAddToDesktopClick = { key ->
@@ -2734,6 +2742,24 @@ fun LauncherScreen(
                     appContextMenu = null
                     contextMenuFingerDown = false
                 },
+            )
+        }
+
+        // Layer 4b2: Per-app icon picker dialog opened from the app context menu.
+        val activeIconPicker = iconPickerTarget
+        if (activeIconPicker != null && iconPackManager != null) {
+            val (pickerKey, pickerLabel) = activeIconPicker
+            AppIconPickerDialog(
+                appKey = pickerKey,
+                appLabel = pickerLabel,
+                currentSpec = uiState.customIcons[pickerKey.storageKey()],
+                accentColorArgb = uiState.appearance.accentColor.toInt(),
+                iconPackManager = iconPackManager,
+                onSelectIcon = { spec ->
+                    controller.setCustomIcon(pickerKey, spec)
+                    iconPickerTarget = null
+                },
+                onDismiss = { iconPickerTarget = null },
             )
         }
 

@@ -8,6 +8,7 @@ import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
 import com.doomus.launcher.model.AppearanceSettings
+import com.doomus.launcher.model.CustomIconSpec
 import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.DesktopOperations
@@ -120,6 +121,18 @@ class LayoutRepository(
         val clamped = appearance.clamped()
         dataStore.updateData { current ->
             current.copy(appearance = clamped)
+        }
+    }
+
+    suspend fun setCustomIcon(storageKey: String, spec: CustomIconSpec?) {
+        dataStore.updateData { current ->
+            val updated = current.customIcons.toMutableMap()
+            if (spec == null) {
+                updated.remove(storageKey)
+            } else {
+                updated[storageKey] = spec
+            }
+            current.copy(customIcons = updated)
         }
     }
 

@@ -39,6 +39,10 @@ class LayoutBackupTest {
                 iconPackPackage = "com.example.iconpack",
                 largeDockWithoutLabels = true,
             ),
+            customIcons = mapOf(
+                alpha.storageKey() to CustomIconSpec.Monochrome,
+                beta.storageKey() to CustomIconSpec.IconPackDrawable("com.example.iconpack", "beta_alt"),
+            ),
         )
 
         val json = LayoutBackup.encode(original) { id ->
@@ -51,6 +55,7 @@ class LayoutBackupTest {
         assertEquals(original.drawerGroups, decoded.layout.drawerGroups)
         assertEquals(original.general, decoded.layout.general)
         assertEquals(original.appearance, decoded.layout.appearance)
+        assertEquals(original.customIcons, decoded.layout.customIcons)
         // Raw widget IDs are omitted from desktopItems and carried in portable `widgets` entries.
         assertEquals(
             listOf(DesktopItem.Shortcut(Item.App(beta), Placement(0, 0, 0, 1, 1))),

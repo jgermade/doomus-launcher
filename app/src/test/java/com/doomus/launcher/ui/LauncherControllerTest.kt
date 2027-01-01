@@ -11,6 +11,7 @@ import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.AppShortcutItem
 import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.ComponentKey
+import com.doomus.launcher.model.CustomIconSpec
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
@@ -600,12 +601,14 @@ class LauncherControllerTest {
             it.copy(gridColumns = 5, accentColor = 0xFFF472B6L, iconPackPackage = "com.pack.icons")
         }
         controller.pinDrawerItemToSlot(Item.App(alpha.key), targetSlot = 1)
+        controller.setCustomIcon(alpha.key, CustomIconSpec.Monochrome)
         val clockPlacement = Placement(0, 1, 0, 2, 1)
         controller.addDesktopWidget(42, clockPlacement)
         runCurrent()
         controller.uiState.first {
             it.appearance.gridColumns == 5 &&
                 it.pinnedSlots[1] == Item.App(alpha.key) &&
+                it.customIcons[alpha.key.storageKey()] == CustomIconSpec.Monochrome &&
                 it.desktopItems.any { d -> d is DesktopItem.Widget && d.appWidgetId == 42 }
         }
         val clockProvider = ComponentKey(
@@ -618,10 +621,13 @@ class LauncherControllerTest {
         }
 
         controller.resetAppearance()
+        controller.setCustomIcon(alpha.key, null)
         controller.removeDesktopWidgetById(42)
         runCurrent()
         controller.uiState.first {
-            it.appearance.gridColumns == 4 && it.desktopItems.isEmpty()
+            it.appearance.gridColumns == 4 &&
+                it.customIcons.isEmpty() &&
+                it.desktopItems.isEmpty()
         }
         controller.addDesktopWidget(77, Placement(0, 0, 0, 2, 1))
         runCurrent()
@@ -629,7 +635,7 @@ class LauncherControllerTest {
             it.desktopItems.any { d -> d is DesktopItem.Widget && d.appWidgetId == 77 }
         }
 
-        // Restoring backup restores grid/accent/iconPack/pinnedSlots, deletes widget #77,
+        // Restoring backup restores grid/accent/iconPack/pinnedSlots/customIcons, deletes widget #77,
         // and returns the backed-up widget entries for host re-binding.
         val importResult = controller.importLayoutJson(exportedJson)
         assertTrue(importResult.isSuccess)
@@ -649,6 +655,7 @@ class LauncherControllerTest {
         }
         assertEquals(0xFFF472B6L, restored.appearance.accentColor)
         assertEquals(Item.App(alpha.key), restored.pinnedSlots[1])
+        assertEquals(CustomIconSpec.Monochrome, restored.customIcons[alpha.key.storageKey()])
         assertEquals(
             listOf(DesktopItem.Widget(105, clockPlacement)),
             restored.desktopItems,

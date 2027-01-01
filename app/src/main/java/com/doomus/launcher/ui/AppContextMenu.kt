@@ -81,6 +81,7 @@ fun AppContextMenuOverlay(
     loadShortcutsProvider: suspend (ComponentKey) -> List<AppShortcutItem>,
     onShortcutClick: (AppShortcutItem) -> Unit,
     onAppInfoClick: (ComponentKey) -> Unit,
+    onChangeIconClick: ((ComponentKey) -> Unit)? = null,
     onPinToDockClick: (ComponentKey) -> Unit,
     onUnpinClick: (slotIndex: Int) -> Unit,
     onAddToDesktopClick: (ComponentKey) -> Unit,
@@ -209,6 +210,18 @@ fun AppContextMenuOverlay(
                 },
             )
 
+            if (onChangeIconClick != null) {
+                ContextMenuRow(
+                    label = stringResource(R.string.context_menu_change_icon),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    icon = { IconEditGlyphIcon(color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    onClick = {
+                        onDismiss()
+                        onChangeIconClick(state.key)
+                    },
+                )
+            }
+
             if (state.location == AppMenuLocation.Pinned && state.pinnedSlotIndex != null) {
                 ContextMenuRow(
                     label = stringResource(R.string.context_menu_unpin),
@@ -265,6 +278,37 @@ private fun ContextMenuDivider() {
             .height(1.dp)
             .background(LocalDoomusColors.current.subtleBorder),
     )
+}
+
+@Composable
+private fun IconEditGlyphIcon(color: Color) {
+    Canvas(modifier = Modifier.size(16.dp)) {
+        val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+        val r = size.minDimension * 0.42f
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        drawCircle(
+            color = color,
+            radius = r,
+            center = Offset(cx, cy),
+            style = stroke,
+        )
+        drawCircle(
+            color = color,
+            radius = 1.6.dp.toPx(),
+            center = Offset(cx - r * 0.36f, cy - r * 0.24f),
+        )
+        drawCircle(
+            color = color,
+            radius = 1.6.dp.toPx(),
+            center = Offset(cx + r * 0.32f, cy - r * 0.28f),
+        )
+        drawCircle(
+            color = color,
+            radius = 1.6.dp.toPx(),
+            center = Offset(cx - r * 0.22f, cy + r * 0.32f),
+        )
+    }
 }
 
 @Composable

@@ -6,6 +6,7 @@ import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.AppShortcutItem
 import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.ComponentKey
+import com.doomus.launcher.model.CustomIconSpec
 import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.DesktopOperations
@@ -60,6 +61,7 @@ data class LauncherUiState(
     val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
     val general: GeneralSettings = GeneralSettings(),
     val appearance: AppearanceSettings = AppearanceSettings(),
+    val customIcons: Map<String, CustomIconSpec> = emptyMap(),
     val notificationCounts: Map<PackageUserKey, Int> = emptyMap(),
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
@@ -205,6 +207,7 @@ class LauncherController(
             desktopGrid = effectiveGrid,
             general = layout.general,
             appearance = appearance,
+            customIcons = layout.customIcons,
             notificationCounts = badges,
             searchQuery = controls.searchQuery,
             isSearchActive = controls.isSearchActive,
@@ -340,6 +343,14 @@ class LauncherController(
         updateAppearance { AppearanceSettings() }
     }
 
+    fun setCustomIcon(key: ComponentKey, spec: CustomIconSpec?) {
+        val storageKey = key.storageKey()
+        if (uiState.value.customIcons[storageKey] == spec) return
+        scope.launch {
+            layoutRepository.setCustomIcon(storageKey, spec)
+        }
+    }
+
     fun exportLayoutJson(
         widgetProviderLookup: (appWidgetId: Int) -> ComponentKey? = { null },
     ): String {
@@ -351,6 +362,7 @@ class LauncherController(
             desktopItems = state.desktopItems,
             general = state.general,
             appearance = state.appearance,
+            customIcons = state.customIcons,
         )
         return LayoutBackup.encode(snapshot, widgetProviderLookup)
     }

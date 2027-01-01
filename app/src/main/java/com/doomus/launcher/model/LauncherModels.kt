@@ -7,7 +7,27 @@ data class ComponentKey(
     val packageName: String,
     val className: String,
     val userSerial: Long,
-)
+) {
+    fun storageKey(): String = "$userSerial/$packageName/$className"
+}
+
+@Serializable
+sealed interface CustomIconSpec {
+    @Serializable
+    data object System : CustomIconSpec
+
+    @Serializable
+    data object Monochrome : CustomIconSpec
+
+    @Serializable
+    data class AppResource(val resourceName: String) : CustomIconSpec
+
+    @Serializable
+    data class IconPackDrawable(
+        val packPackage: String,
+        val drawableName: String,
+    ) : CustomIconSpec
+}
 
 @Serializable
 sealed interface Item {
@@ -224,6 +244,7 @@ data class LauncherLayout(
     val desktopItems: List<DesktopItem> = emptyList(),
     val general: GeneralSettings = GeneralSettings(),
     val appearance: AppearanceSettings = AppearanceSettings(),
+    val customIcons: Map<String, CustomIconSpec> = emptyMap(),
 ) {
     companion object {
         const val DEFAULT_PINNED_ROWS = 1
