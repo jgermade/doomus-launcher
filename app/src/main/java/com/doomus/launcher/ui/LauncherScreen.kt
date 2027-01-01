@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -14,10 +15,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -135,11 +137,41 @@ fun LauncherScreen(
         AnchoredDraggableState(initialValue = PanelDetent.Closed)
     }
     val gridState = rememberLazyGridState()
-    val flingBehavior = AnchoredDraggableDefaults.flingBehavior(
-        state = panelState,
-        positionalThreshold = { distance -> distance * 0.35f },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-    )
+    val panelSnapSpec = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        )
+    }
+    // Snap strictly to the closest detent to the release offset (ignoring flick velocity).
+    val flingBehavior = remember(panelState, panelSnapSpec) {
+        object : TargetedFlingBehavior {
+            override suspend fun ScrollScope.performFling(
+                initialVelocity: Float,
+                onRemainingDistanceUpdated: (Float) -> Unit,
+            ): Float {
+                val startOffset = panelState.offset
+                if (startOffset.isNaN()) return 0f
+                val targetDetent = panelState.anchors.closestAnchor(startOffset) ?: return 0f
+                val targetOffset = panelState.anchors.positionOf(targetDetent)
+                if (targetOffset.isNaN()) return 0f
+
+                var previous = startOffset
+                animate(
+                    initialValue = startOffset,
+                    targetValue = targetOffset,
+                    initialVelocity = 0f,
+                    animationSpec = panelSnapSpec,
+                ) { value, _ ->
+                    val delta = value - previous
+                    previous = value
+                    scrollBy(delta)
+                    onRemainingDistanceUpdated(targetOffset - value)
+                }
+                return 0f
+            }
+        }
+    }
 
     var dragSession by remember { mutableStateOf<DragSession?>(null) }
     val panelCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
@@ -730,12 +762,18 @@ fun LauncherScreen(
                     val offset = panelState.offset.takeIf { !it.isNaN() } ?: closedOffsetPx
                     val gridAtTop = gridState.firstVisibleItemIndex == 0 &&
                         gridState.firstVisibleItemScrollOffset == 0
-                    val shouldFlingPanel =
-                        (available.y < 0f && offset > openOffsetPx + 0.5f) ||
+                    val panelMovedBetweenAnchors =
+                        offset > openOffsetPx + 0.5f && offset < closedOffsetPx - 0.5f
+                    val shouldSettlePanel =
+                        panelMovedBetweenAnchors ||
+                            (available.y < 0f && offset > openOffsetPx + 0.5f) ||
                             (available.y > 0f && gridAtTop && offset < closedOffsetPx - 0.5f)
 
-                    if (shouldFlingPanel) {
-                        panelState.settle(spring(stiffness = Spring.StiffnessMediumLow))
+                    if (shouldSettlePanel) {
+                        val nearest = panelState.anchors.closestAnchor(offset)
+                        if (nearest != null) {
+                            panelState.animateTo(nearest, panelSnapSpec)
+                        }
                         return available
                     }
                     return Velocity.Zero
