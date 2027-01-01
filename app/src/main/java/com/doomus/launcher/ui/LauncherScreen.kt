@@ -1785,13 +1785,9 @@ private fun DraggablePinnedDivider(
         highlightUnpin -> MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
         else -> Color(0x33FFFFFF)
     }
-    val pillColor = when {
-        isDraggingDivider -> MaterialTheme.colorScheme.primary
-        else -> Color(0x66FFFFFF)
-    }
     val description = stringResource(R.string.divider_drag_description)
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(DIVIDER_HEIGHT)
@@ -1830,40 +1826,11 @@ private fun DraggablePinnedDivider(
                 )
             }
             .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .weight(1f)
-                .height(if (isDraggingDivider) 2.dp else 1.dp)
-                .clip(CircleShape)
-                .background(lineColor),
-        )
-        if (isDraggingDivider) {
-            val label = if (pinnedRows == 1) {
-                stringResource(R.string.pinned_row_single)
-            } else {
-                stringResource(R.string.pinned_rows_label, pinnedRows)
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .width(28.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(pillColor),
-            )
-        }
-        Box(
-            modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .height(if (isDraggingDivider) 2.dp else 1.dp)
                 .clip(CircleShape)
                 .background(lineColor),
