@@ -819,6 +819,12 @@ fun LauncherScreen(
             onDragCancel = { dragSession = null },
             modifier = Modifier
                 .fillMaxSize()
+                .anchoredDraggable(
+                    state = panelState,
+                    orientation = Orientation.Vertical,
+                    enabled = dragSession == null && uiState.openGroupRef == null,
+                    flingBehavior = flingBehavior,
+                )
                 .padding(
                     top = statusBarTopDp,
                     bottom = CLOSED_CONTENT_HEIGHT + navBarBottomDp,
@@ -826,12 +832,19 @@ fun LauncherScreen(
         )
 
         // Subtle scrim intensifies as the panel opens over the desktop & wallpaper.
-        // Tapping the visible top space above the open drawer collapses it back to the dock.
+        // Tapping the visible top space above the open drawer collapses it back to the dock;
+        // dragging vertically continues driving the panel smoothly.
         if (openProgress > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.52f * openProgress))
+                    .anchoredDraggable(
+                        state = panelState,
+                        orientation = Orientation.Vertical,
+                        enabled = dragSession == null && uiState.openGroupRef == null,
+                        flingBehavior = flingBehavior,
+                    )
                     .then(
                         if (dragSession == null && openProgress > 0.25f) {
                             Modifier.clickable(
