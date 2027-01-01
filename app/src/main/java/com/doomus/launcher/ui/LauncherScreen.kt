@@ -1,6 +1,9 @@
 package com.doomus.launcher.ui
 
+import android.app.Activity
+import android.os.Build
 import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -58,10 +61,12 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -714,12 +720,47 @@ fun LauncherScreen(
         } else {
             1f
         }
+        // Ramps 0f -> 1f progressively from Closed (dock) to Half, staying at 1f through Open.
+        val halfProgress = if (closedOffsetPx > halfOffsetPx) {
+            ((closedOffsetPx - currentOffset) / (closedOffsetPx - halfOffsetPx)).coerceIn(0f, 1f)
+        } else {
+            openProgress
+        }
         val isPanelOpen = panelState.targetValue == PanelDetent.Open || openProgress > 0.7f
         val drawerRowsAlpha = ((openProgress - 0.03f) / 0.15f).coerceIn(0f, 1f)
         val showDesktopDropZone = dragSession != null &&
             !isDesktopDrag &&
             (openProgress > 0.15f) &&
             (uiState.openGroupRef == null || dragSession?.hideOriginGroupVisual == true)
+
+        // Progressive wallpaper blur behind the transparent launcher window (Android 12+ / API 31+).
+        val targetWallpaperBlurPx = (48f * halfProgress).roundToInt()
+        var lastAppliedBlurPx by remember { mutableIntStateOf(-1) }
+        val activity = context as? Activity
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activity != null) {
+            LaunchedEffect(targetWallpaperBlurPx) {
+                if (targetWallpaperBlurPx == lastAppliedBlurPx) return@LaunchedEffect
+                lastAppliedBlurPx = targetWallpaperBlurPx
+                val window = activity.window
+                val attrs = window.attributes
+                attrs.blurBehindRadius = targetWallpaperBlurPx
+                if (targetWallpaperBlurPx > 0) {
+                    attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                } else {
+                    attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                }
+                window.attributes = attrs
+            }
+            DisposableEffect(activity) {
+                onDispose {
+                    val window = activity.window
+                    val attrs = window.attributes
+                    attrs.blurBehindRadius = 0
+                    attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                    window.attributes = attrs
+                }
+            }
+        }
 
         // Coordinate vertical scroll between the panel sheet and the inner app grid.
         val nestedScrollConnection = remember(panelState, gridState, openOffsetPx, closedOffsetPx) {
@@ -820,6 +861,13 @@ fun LauncherScreen(
             onDragCancel = { dragSession = null },
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (halfProgress > 0.01f) {
+                        Modifier.blur(radius = 16.dp * halfProgress)
+                    } else {
+                        Modifier
+                    },
+                )
                 .anchoredDraggable(
                     state = panelState,
                     orientation = Orientation.Vertical,
@@ -832,11 +880,11 @@ fun LauncherScreen(
                 ),
         )
 
-        // Dimmed overlay behind the open/half panel (and intensified while dragging toward Desktop).
+        // Progressive dimmed overlay ramping smoothly from Closed (dock) to Half (and staying active through Open).
         // Tapping the visible top space above the open drawer collapses it back to the dock;
         // dragging vertically continues driving the panel smoothly.
         val overlayAlpha = maxOf(
-            0.58f * openProgress,
+            0.56f * halfProgress,
             if (showDesktopDropZone) 0.64f else 0f,
         )
         if (overlayAlpha > 0.01f) {
