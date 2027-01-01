@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -87,9 +89,11 @@ fun DesktopWorkspace(
     resizingWidgetId: Int?,
     dragSession: DragSession?,
     isPanelInteractive: Boolean,
+    isContextMenuOpen: Boolean = false,
     onDesktopRowsMeasured: (Int) -> Unit,
     onGridBoundsChanged: (Rect) -> Unit,
     onRemoveZoneBoundsChanged: (Rect) -> Unit,
+    onEmptyDesktopLongPress: (Offset) -> Unit = {},
     onAppClick: (ComponentKey) -> Unit,
     onGroupClick: (desktopIndex: Int, anchorCenterRoot: Offset) -> Unit,
     onStartDesktopDrag: (desktopIndex: Int, item: Item, widthCells: Int, heightCells: Int, pointerRoot: Offset) -> Unit,
@@ -123,6 +127,7 @@ fun DesktopWorkspace(
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+    val currentOnEmptyDesktopLongPress by rememberUpdatedState(onEmptyDesktopLongPress)
 
     Box(
         modifier = modifier
@@ -164,7 +169,10 @@ fun DesktopWorkspace(
                 // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
                 HorizontalPager(
                     state = pagerState,
-                    userScrollEnabled = dragSession == null && !isPanelInteractive && resizingWidgetId == null,
+                    userScrollEnabled = dragSession == null &&
+                        !isPanelInteractive &&
+                        resizingWidgetId == null &&
+                        !isContextMenuOpen,
                     beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -188,6 +196,7 @@ fun DesktopWorkspace(
                         resizingWidgetId = resizingWidgetId,
                         dragSession = dragSession,
                         isPanelInteractive = isPanelInteractive,
+                        isContextMenuOpen = isContextMenuOpen,
                         previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
                             it.page == pageIndex
                         },
@@ -212,6 +221,7 @@ fun DesktopWorkspace(
                         onConfigureWidget = onConfigureWidget,
                         onRemoveWidget = onRemoveWidget,
                         onDismissWidgetResize = onDismissWidgetResize,
+                        onEmptyDesktopLongPress = { currentOnEmptyDesktopLongPress(it) },
                     )
                 }
             }
@@ -304,6 +314,7 @@ private fun DesktopGridPage(
     resizingWidgetId: Int?,
     dragSession: DragSession?,
     isPanelInteractive: Boolean,
+    isContextMenuOpen: Boolean,
     previewPlacement: Placement?,
     pageFull: Boolean,
     onAppClick: (ComponentKey) -> Unit,
@@ -326,14 +337,35 @@ private fun DesktopGridPage(
     onConfigureWidget: (appWidgetId: Int) -> Unit,
     onRemoveWidget: (appWidgetId: Int) -> Unit,
     onDismissWidgetResize: () -> Unit,
+    onEmptyDesktopLongPress: (Offset) -> Unit,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isDesktopDrag = dragSession?.isDesktopDrag == true
+    val currentOnEmptyLongPress by rememberUpdatedState(onEmptyDesktopLongPress)
+    var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { pageCoords = it }
+            .pointerInput(resizingWidgetId, isPanelInteractive, isContextMenuOpen) {
+                if (resizingWidgetId != null || isPanelInteractive || isContextMenuOpen) {
+                    return@pointerInput
+                }
+                detectTapGestures(
+                    onLongPress = { localOffset ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val coords = pageCoords
+                        val rootPos = if (coords != null && coords.isAttached) {
+                            coords.localToRoot(localOffset)
+                        } else {
+                            localOffset
+                        }
+                        currentOnEmptyLongPress(rootPos)
+                    },
+                )
+            }
             .then(
                 if (pageFull) {
                     Modifier

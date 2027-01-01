@@ -32,6 +32,10 @@
     <string name="context_menu_pin_to_dock">Pin to dock</string>
     <string name="context_menu_unpin">Unpin</string>
     <string name="context_menu_add_to_desktop">Add to desktop</string>
+    <string name="desktop_menu_add_widget">Add widget</string>
+    <string name="desktop_menu_wallpaper">Change wallpaper</string>
+    <string name="desktop_menu_wallpaper_chooser">Choose wallpaper</string>
+    <string name="desktop_menu_wallpaper_error">Unable to open wallpaper picker</string>
     <string name="settings_open_description">Open settings</string>
     <string name="settings_close_description">Close settings</string>
     <string name="settings_title">Settings</string>

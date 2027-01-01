@@ -203,6 +203,7 @@ fun LauncherScreen(
     var pendingScrollToPage by remember { mutableStateOf<Int?>(null) }
     var appContextMenu by remember { mutableStateOf<AppContextMenuState?>(null) }
     var contextMenuFingerDown by remember { mutableStateOf(false) }
+    var desktopContextMenu by remember { mutableStateOf<DesktopContextMenuState?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf(SettingsSection.General) }
     var isResizingDivider by remember { mutableStateOf(false) }
@@ -490,6 +491,7 @@ fun LauncherScreen(
             if (!uiState.general.collapseToDockOnReturn) return@collect
             appContextMenu = null
             contextMenuFingerDown = false
+            desktopContextMenu = null
             resizingWidgetId = null
             controller.closeGroup()
             if (isSettingsOpen) {
@@ -558,9 +560,20 @@ fun LauncherScreen(
         }
     }
 
-    // Intercept system back press: context menu -> settings -> resize -> group -> search -> collapse panel -> page 0.
+    // Dismiss desktop context menu whenever the panel opens, a drag starts, or resize activates.
+    LaunchedEffect(panelState.targetValue, dragSession != null, resizingWidgetId != null) {
+        if (panelState.targetValue != PanelDetent.Closed ||
+            dragSession != null ||
+            resizingWidgetId != null
+        ) {
+            desktopContextMenu = null
+        }
+    }
+
+    // Intercept system back press: context menus -> settings -> resize -> group -> search -> collapse panel -> page 0.
     BackHandler(enabled = true) {
         when {
+            desktopContextMenu != null -> desktopContextMenu = null
             appContextMenu != null -> {
                 appContextMenu = null
                 contextMenuFingerDown = false
@@ -1356,6 +1369,7 @@ fun LauncherScreen(
         val canPullDownNotifications by rememberUpdatedState(
             dragSession == null &&
                 appContextMenu == null &&
+                desktopContextMenu == null &&
                 uiState.openGroupRef == null &&
                 resizingWidgetId == null &&
                 panelState.currentValue == PanelDetent.Closed &&
@@ -1374,6 +1388,7 @@ fun LauncherScreen(
                     orientation = Orientation.Vertical,
                     enabled = dragSession == null &&
                         appContextMenu == null &&
+                        desktopContextMenu == null &&
                         uiState.openGroupRef == null &&
                         resizingWidgetId == null,
                     flingBehavior = flingBehavior,
@@ -1393,9 +1408,15 @@ fun LauncherScreen(
                 resizingWidgetId = resizingWidgetId,
                 dragSession = dragSession,
                 isPanelInteractive = openProgress > 0.1f,
+                isContextMenuOpen = desktopContextMenu != null,
                 onDesktopRowsMeasured = controller::setDesktopRows,
                 onGridBoundsChanged = { desktopGridBounds = it },
                 onRemoveZoneBoundsChanged = { removeZoneBounds = it },
+                onEmptyDesktopLongPress = { rootPos ->
+                    if (dragSession == null && panelState.currentValue == PanelDetent.Closed) {
+                        desktopContextMenu = DesktopContextMenuState(anchorRoot = rootPos)
+                    }
+                },
                 onAppClick = ::launchWithFeedback,
                 onGroupClick = { desktopIndex, anchorCenter ->
                     openGroupAnchorRoot = anchorCenter
@@ -1522,7 +1543,8 @@ fun LauncherScreen(
         }
 
         // Top space above the open drawer: either "Move to Desktop" cue during drag, or the
-        // fixed top-right hamburger icon (pure fade-in, no vertical shift) to slide into Settings.
+        // fixed top action bar (pure fade-in, no vertical shift):
+        // Left: [ Hamburger/Back ] [ Widgets ]   |   Right: [ Work Profile ] [ Search ]
         val topSpaceHeightDp = with(density) {
             (currentOffset - statusBarTopPx).coerceAtLeast(0f).toDp()
         }
@@ -1551,46 +1573,115 @@ fun LauncherScreen(
             fixedTopSpaceDp > 40.dp &&
             openProgress > 0.6f
         ) {
-            val hamburgerAlpha = ((openProgress - 0.6f) / 0.35f).coerceIn(0f, 1f)
+            val topBarAlpha = ((openProgress - 0.6f) / 0.35f).coerceIn(0f, 1f)
             val menuDesc = stringResource(
                 if (isSettingsOpen) R.string.settings_close_description
                 else R.string.settings_open_description,
             )
-            Box(
+            val widgetsDesc = stringResource(R.string.tab_widgets)
+            val workDesc = stringResource(R.string.toggle_work_profile)
+            val searchDesc = stringResource(R.string.tab_search)
+            val widgetsActive = !isSettingsOpen && uiState.activeTab == PanelTab.Widgets
+            val workActive = !isSettingsOpen &&
+                uiState.activeTab == PanelTab.Apps &&
+                uiState.activeProfile == AppProfileFilter.Work
+
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = statusBarTopDp, end = 16.dp)
+                    .padding(top = statusBarTopDp, start = 16.dp, end = 16.dp)
                     .height(fixedTopSpaceDp)
-                    .alpha(hamburgerAlpha),
-                contentAlignment = Alignment.CenterEnd,
+                    .alpha(topBarAlpha),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isSettingsOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                            else Color(0x28FFFFFF),
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (isSettingsOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                            else Color(0x33FFFFFF),
-                            shape = CircleShape,
-                        )
-                        .clickable {
+                // Left: Hamburger/Back + Widgets
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TopBarActionButton(
+                        active = isSettingsOpen,
+                        contentDescription = menuDesc,
+                        onClick = {
                             appContextMenu = null
                             contextMenuFingerDown = false
                             isSettingsOpen = !isSettingsOpen
-                        }
-                        .semantics { contentDescription = menuDesc },
-                    contentAlignment = Alignment.Center,
+                        },
+                    ) {
+                        HamburgerMenuIcon(
+                            isSettingsOpen = isSettingsOpen,
+                            color = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    TopBarActionButton(
+                        active = widgetsActive,
+                        contentDescription = widgetsDesc,
+                        onClick = {
+                            appContextMenu = null
+                            contextMenuFingerDown = false
+                            if (isSettingsOpen) {
+                                isSettingsOpen = false
+                                controller.selectTab(PanelTab.Widgets)
+                            } else {
+                                val nextTab = if (uiState.activeTab == PanelTab.Widgets) {
+                                    PanelTab.Apps
+                                } else {
+                                    PanelTab.Widgets
+                                }
+                                controller.selectTab(nextTab)
+                            }
+                        },
+                    ) {
+                        WidgetsGridIcon(
+                            color = if (widgetsActive) MaterialTheme.colorScheme.primary
+                            else Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+
+                // Right: Work profile (if present) + Search
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HamburgerMenuIcon(
-                        isSettingsOpen = isSettingsOpen,
-                        color = Color.White.copy(alpha = 0.92f),
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (uiState.hasWorkProfile) {
+                        TopBarActionButton(
+                            active = workActive,
+                            contentDescription = workDesc,
+                            onClick = {
+                                appContextMenu = null
+                                contextMenuFingerDown = false
+                                isSettingsOpen = false
+                                controller.toggleWorkProfile()
+                            },
+                        ) {
+                            WorkProfileBriefcaseIcon(
+                                color = if (workActive) MaterialTheme.colorScheme.primary
+                                else Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
+
+                    TopBarActionButton(
+                        active = false,
+                        contentDescription = searchDesc,
+                        onClick = {
+                            appContextMenu = null
+                            contextMenuFingerDown = false
+                            isSettingsOpen = false
+                            controller.openSearch()
+                        },
+                    ) {
+                        SearchMagnifierIcon(
+                            color = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1747,66 +1838,82 @@ fun LauncherScreen(
                 }
 
                 isPanelOpen && (uiState.isSearchActive || uiState.searchQuery.isNotBlank()) -> {
-                    if (uiState.searchResults.isEmpty()) {
-                        Box(
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .imePadding(),
+                    ) {
+                        DrawerSearchBar(
+                            isSearchActive = uiState.isSearchActive,
+                            onSearchQueryChange = controller::setSearchQuery,
+                            onCloseSearch = controller::closeSearch,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.no_search_results),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(panelColumns),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(
-                                items = uiState.searchResults,
-                                key = {
-                                    "${it.key.userSerial}/${it.key.packageName}/${it.key.className}"
-                                },
-                            ) { app ->
-                                var searchTileBounds by remember { mutableStateOf(Rect.Zero) }
-                                PanelItemTile(
-                                    item = Item.App(app.key),
-                                    appsByKey = uiState.appsByKey,
-                                    iconCache = iconCache,
-                                    cacheVersion = cacheVersion,
-                                    isBeingDragged = false,
-                                    isReorderTarget = false,
-                                    isGroupArmed = false,
-                                    iconSize = iconSizeDp,
-                                    labelSize = labelSizeSp,
-                                    modifier = Modifier
-                                        .onGloballyPositioned { coords ->
-                                            searchTileBounds = coords.boundsInRoot()
-                                        }
-                                        .combinedClickable(
-                                            onClick = { launchWithFeedback(app.key) },
-                                            onLongClick = {
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                appContextMenu = AppContextMenuState(
-                                                    key = app.key,
-                                                    label = app.label,
-                                                    anchorCenterX = searchTileBounds.center.x,
-                                                    anchorTopY = searchTileBounds.top,
-                                                    anchorBottomY = searchTileBounds.bottom,
-                                                    location = AppMenuLocation.Search,
-                                                )
-                                                contextMenuFingerDown = false
-                                            },
-                                        ),
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+
+                        if (uiState.searchResults.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.no_search_results),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(panelColumns),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(
+                                    items = uiState.searchResults,
+                                    key = {
+                                        "${it.key.userSerial}/${it.key.packageName}/${it.key.className}"
+                                    },
+                                ) { app ->
+                                    var searchTileBounds by remember { mutableStateOf(Rect.Zero) }
+                                    PanelItemTile(
+                                        item = Item.App(app.key),
+                                        appsByKey = uiState.appsByKey,
+                                        iconCache = iconCache,
+                                        cacheVersion = cacheVersion,
+                                        isBeingDragged = false,
+                                        isReorderTarget = false,
+                                        isGroupArmed = false,
+                                        iconSize = iconSizeDp,
+                                        labelSize = labelSizeSp,
+                                        modifier = Modifier
+                                            .onGloballyPositioned { coords ->
+                                                searchTileBounds = coords.boundsInRoot()
+                                            }
+                                            .combinedClickable(
+                                                onClick = { launchWithFeedback(app.key) },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    appContextMenu = AppContextMenuState(
+                                                        key = app.key,
+                                                        label = app.label,
+                                                        anchorCenterX = searchTileBounds.center.x,
+                                                        anchorTopY = searchTileBounds.top,
+                                                        anchorBottomY = searchTileBounds.bottom,
+                                                        location = AppMenuLocation.Search,
+                                                    )
+                                                    contextMenuFingerDown = false
+                                                },
+                                            ),
+                                    )
+                                }
                             }
                         }
                     }
@@ -2176,25 +2283,6 @@ fun LauncherScreen(
                     }
                 }
             }
-
-            // Bottom menu (Apps, Widgets, Search, plus optional Work Profile toggle) mounted directly
-            // at the bottom of the panel sheet so it rides in naturally without extra animation.
-            PanelBottomMenu(
-                activeTab = uiState.activeTab,
-                isSearchActive = uiState.isSearchActive,
-                hasWorkProfile = uiState.hasWorkProfile,
-                isWorkProfileSelected = uiState.activeProfile == AppProfileFilter.Work,
-                onSelectTab = controller::selectTab,
-                onToggleWorkProfile = controller::toggleWorkProfile,
-                onOpenSearch = controller::openSearch,
-                onSearchQueryChange = controller::setSearchQuery,
-                onCloseSearch = controller::closeSearch,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (dragSession != null) 0.35f else 1f)
-                    .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            )
                     }
                 }
             }
@@ -2283,6 +2371,29 @@ fun LauncherScreen(
                     appContextMenu = null
                     contextMenuFingerDown = false
                 },
+            )
+        }
+
+        // Layer 4c: Desktop contextual menu on empty-space long-press (Add widget, Change wallpaper).
+        val desktopMenu = desktopContextMenu
+        if (desktopMenu != null) {
+            DesktopContextMenuOverlay(
+                state = desktopMenu,
+                onAddWidgetClick = {
+                    isSettingsOpen = false
+                    controller.selectTab(PanelTab.Widgets)
+                    scope.launch { panelState.animateTo(PanelDetent.Open, panelSnapSpec) }
+                },
+                onChangeWallpaperClick = {
+                    if (!WallpaperPickerHelper.openWallpaperPicker(context)) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                context.getString(R.string.desktop_menu_wallpaper_error),
+                            )
+                        }
+                    }
+                },
+                onDismiss = { desktopContextMenu = null },
             )
         }
 
@@ -2498,14 +2609,37 @@ private fun DraggablePinnedDivider(
 }
 
 @Composable
-private fun PanelBottomMenu(
-    activeTab: PanelTab,
+private fun TopBarActionButton(
+    active: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                else Color(0x28FFFFFF),
+            )
+            .border(
+                width = 1.dp,
+                color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                else Color(0x33FFFFFF),
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun DrawerSearchBar(
     isSearchActive: Boolean,
-    hasWorkProfile: Boolean,
-    isWorkProfileSelected: Boolean,
-    onSelectTab: (PanelTab) -> Unit,
-    onToggleWorkProfile: () -> Unit,
-    onOpenSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onCloseSearch: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2532,149 +2666,67 @@ private fun PanelBottomMenu(
         }
     }
 
-    val containerBorderColor = if (isSearchActive) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    } else {
-        Color(0x1FFFFFFF)
-    }
-
-    Box(
+    Row(
         modifier = modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x28FFFFFF))
-            .border(1.dp, containerBorderColor, RoundedCornerShape(18.dp))
-            .padding(4.dp),
-        contentAlignment = Alignment.Center,
+            .height(46.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x24FFFFFF))
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnimatedContent(
-            targetState = isSearchActive,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "bottomMenuMode",
-        ) { searching ->
-            if (searching) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SearchMagnifierIcon(
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.width(18.dp).height(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    BasicTextField(
-                        state = searchFieldState,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        decorator = { innerTextField ->
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                if (searchFieldState.text.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.search_placeholder),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(focusRequester),
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-                    val hasText = searchFieldState.text.isNotEmpty()
-                    val closeDescription = if (hasText) {
-                        stringResource(R.string.clear_search)
-                    } else {
-                        stringResource(R.string.close_search)
-                    }
-                    Text(
-                        text = "✕",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable {
-                                if (hasText) {
-                                    searchFieldState.clearText()
-                                } else {
-                                    onCloseSearch()
-                                }
-                            }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .semantics { contentDescription = closeDescription },
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (hasWorkProfile) {
-                        val workDescription = stringResource(R.string.toggle_work_profile)
-                        val workActive = activeTab == PanelTab.Apps && isWorkProfileSelected
-                        Box(
-                            modifier = Modifier
-                                .width(44.dp)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (workActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                    else Color.Transparent,
-                                )
-                                .clickable(onClick = onToggleWorkProfile)
-                                .semantics { contentDescription = workDescription },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            WorkProfileBriefcaseIcon(
-                                color = if (workActive) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(18.dp).height(18.dp),
-                            )
-                        }
-                    }
-                    PanelTabChip(
-                        label = stringResource(R.string.tab_apps),
-                        selected = activeTab == PanelTab.Apps && !isWorkProfileSelected,
-                        onClick = {
-                            if (isWorkProfileSelected) onToggleWorkProfile()
-                            else onSelectTab(PanelTab.Apps)
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    PanelTabChip(
-                        label = stringResource(R.string.tab_widgets),
-                        selected = activeTab == PanelTab.Widgets,
-                        onClick = { onSelectTab(PanelTab.Widgets) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    val searchDescription = stringResource(R.string.tab_search)
-                    Box(
-                        modifier = Modifier
-                            .width(44.dp)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenSearch)
-                            .semantics { contentDescription = searchDescription },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SearchMagnifierIcon(
+        SearchMagnifierIcon(
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        BasicTextField(
+            state = searchFieldState,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            decorator = { innerTextField ->
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (searchFieldState.text.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.search_placeholder),
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(18.dp).height(18.dp),
                         )
                     }
+                    innerTextField()
                 }
-            }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester),
+        )
+
+        Spacer(modifier = Modifier.width(8.dp))
+        val hasText = searchFieldState.text.isNotEmpty()
+        val closeDescription = if (hasText) {
+            stringResource(R.string.clear_search)
+        } else {
+            stringResource(R.string.close_search)
         }
+        Text(
+            text = "✕",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable {
+                    if (hasText) {
+                        searchFieldState.clearText()
+                    } else {
+                        onCloseSearch()
+                    }
+                }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .semantics { contentDescription = closeDescription },
+        )
     }
 }
 
@@ -2750,34 +2802,6 @@ private fun WorkProfileBriefcaseIcon(
             end = Offset(bodyLeft + bodyWidth - strokeWidth * 0.5f, claspY),
             strokeWidth = strokeWidth * 0.85f,
             cap = StrokeCap.Round,
-        )
-    }
-}
-
-@Composable
-private fun PanelTabChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                else Color.Transparent,
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
