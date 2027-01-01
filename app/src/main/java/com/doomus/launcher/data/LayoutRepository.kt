@@ -8,10 +8,13 @@ import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStoreFile
 import com.doomus.launcher.model.AppearanceSettings
+import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
+import com.doomus.launcher.model.DesktopOperations
 import com.doomus.launcher.model.GeneralSettings
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
+import com.doomus.launcher.model.Placement
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CoroutineScope
@@ -84,6 +87,26 @@ class LayoutRepository(
     suspend fun updateDesktopItems(transform: (List<DesktopItem>) -> List<DesktopItem>) {
         dataStore.updateData { current ->
             current.copy(desktopItems = transform(current.desktopItems))
+        }
+    }
+
+    suspend fun appendDesktopWidget(
+        appWidgetId: Int,
+        desiredPlacement: Placement,
+        desktopRows: Int,
+    ) {
+        dataStore.updateData { current ->
+            val grid = DesktopGridConfig(
+                columns = current.appearance.gridColumns,
+                rows = desktopRows.coerceAtLeast(4),
+            )
+            val updated = DesktopOperations.addWidget(
+                items = current.desktopItems,
+                appWidgetId = appWidgetId,
+                desiredPlacement = desiredPlacement,
+                grid = grid,
+            )
+            current.copy(desktopItems = updated)
         }
     }
 

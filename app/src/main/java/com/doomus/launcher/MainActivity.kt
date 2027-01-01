@@ -43,7 +43,9 @@ class MainActivity : ComponentActivity() {
         if (uri == null) return@registerForActivityResult
         val app = application as DoomusApplication
         lifecycleScope.launch {
-            val payload = app.launcherController.exportLayoutJson()
+            val payload = app.launcherController.exportLayoutJson(
+                widgetProviderLookup = app.widgetHostController::getWidgetProviderKey,
+            )
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     contentResolver.openOutputStream(uri)?.use { stream ->
@@ -70,13 +72,40 @@ class MainActivity : ComponentActivity() {
                     }
                 }.getOrNull()
             }
-            val ok = if (text != null) {
-                app.launcherController.importLayoutJson(text).isSuccess
-            } else {
-                false
+            if (text == null) {
+                statusMessages.tryEmit(getString(R.string.backup_import_error))
+                return@launch
             }
-            statusMessages.tryEmit(
-                getString(if (ok) R.string.backup_import_success else R.string.backup_import_error),
+            val result = app.launcherController.importLayoutJson(text)
+            val widgetsToRestore = result.getOrElse {
+                statusMessages.tryEmit(getString(R.string.backup_import_error))
+                return@launch
+            }
+            if (widgetsToRestore.isEmpty()) {
+                statusMessages.tryEmit(getString(R.string.backup_import_success))
+                return@launch
+            }
+            app.widgetHostController.restoreWidgets(
+                activity = this@MainActivity,
+                entries = widgetsToRestore,
+                launchBindIntent = { bindIntent -> bindWidgetLauncher.launch(bindIntent) },
+                onWidgetRestored = { appWidgetId, placement ->
+                    lifecycleScope.launch {
+                        app.launcherController.addRestoredDesktopWidget(appWidgetId, placement)
+                    }
+                },
+                onFinished = { restoredCount, skippedCount ->
+                    val message = when {
+                        skippedCount == 0 -> getString(R.string.backup_import_success)
+                        restoredCount > 0 -> getString(
+                            R.string.backup_import_success_partial,
+                            restoredCount,
+                            skippedCount,
+                        )
+                        else -> getString(R.string.backup_import_widgets_unavailable, skippedCount)
+                    }
+                    statusMessages.tryEmit(message)
+                },
             )
         }
     }

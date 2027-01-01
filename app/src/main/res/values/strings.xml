@@ -59,12 +59,14 @@
     <string name="settings_notification_access_granted">Notification access enabled</string>
     <string name="settings_notification_access_grant">Grant notification access</string>
     <string name="settings_group_backup">Backup &amp; restore</string>
-    <string name="settings_backup_description">Save or restore your dock, drawer groups, desktop shortcuts, and settings as JSON.</string>
+    <string name="settings_backup_description">Save or restore your dock, drawer groups, desktop shortcuts, widgets, and settings as JSON.</string>
     <string name="settings_backup_export">Export</string>
     <string name="settings_backup_import">Import</string>
     <string name="backup_export_success">Layout backup saved</string>
     <string name="backup_export_error">Unable to save backup</string>
     <string name="backup_import_success">Layout restored from backup</string>
+    <string name="backup_import_success_partial">Layout restored (%1$d widgets restored, %2$d unavailable)</string>
+    <string name="backup_import_widgets_unavailable">Layout restored (%1$d widgets unavailable)</string>
     <string name="backup_import_error">Invalid or unreadable backup file</string>
     <string name="appearance_group_icon_pack">Icon pack</string>
     <string name="appearance_icon_pack_default">System default</string>

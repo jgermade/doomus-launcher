@@ -583,34 +583,65 @@ class LauncherControllerTest {
         val dotsOff = controller.uiState.first { !it.general.showNotificationDots }
         assertFalse(dotsOff.hasNotification(Item.App(alpha.key)))
 
-        // Customize appearance + pin Alpha, export backup JSON, then mutate state & add a widget.
+        // Customize appearance + pin Alpha + place a clock widget, export backup JSON,
+        // then mutate state & add a different widget.
         controller.updateAppearance {
             it.copy(gridColumns = 5, accentColor = 0xFFF472B6L, iconPackPackage = "com.pack.icons")
         }
         controller.pinDrawerItemToSlot(Item.App(alpha.key), targetSlot = 1)
+        val clockPlacement = Placement(0, 1, 0, 2, 1)
+        controller.addDesktopWidget(42, clockPlacement)
         runCurrent()
         controller.uiState.first {
-            it.appearance.gridColumns == 5 && it.pinnedSlots[1] == Item.App(alpha.key)
+            it.appearance.gridColumns == 5 &&
+                it.pinnedSlots[1] == Item.App(alpha.key) &&
+                it.desktopItems.any { d -> d is DesktopItem.Widget && d.appWidgetId == 42 }
         }
-        val exportedJson = controller.exportLayoutJson()
+        val clockProvider = ComponentKey(
+            packageName = "com.doomus.launcher",
+            className = "com.doomus.launcher.widgets.DoomusClockWidgetProvider",
+            userSerial = 0L,
+        )
+        val exportedJson = controller.exportLayoutJson { id ->
+            if (id == 42) clockProvider else null
+        }
 
         controller.resetAppearance()
+        controller.removeDesktopWidgetById(42)
+        runCurrent()
+        controller.uiState.first {
+            it.appearance.gridColumns == 4 && it.desktopItems.isEmpty()
+        }
         controller.addDesktopWidget(77, Placement(0, 0, 0, 2, 1))
         runCurrent()
         controller.uiState.first {
-            it.appearance.gridColumns == 4 && it.desktopItems.any { d -> d is DesktopItem.Widget }
+            it.desktopItems.any { d -> d is DesktopItem.Widget && d.appWidgetId == 77 }
         }
 
-        // Restoring backup restores grid/accent/iconPack/pinnedSlots and deletes existing widget #77.
+        // Restoring backup restores grid/accent/iconPack/pinnedSlots, deletes widget #77,
+        // and returns the backed-up widget entries for host re-binding.
         val importResult = controller.importLayoutJson(exportedJson)
         assertTrue(importResult.isSuccess)
+        val widgetsToRestore = importResult.getOrThrow()
+        assertEquals(1, widgetsToRestore.size)
+        assertEquals(clockProvider.packageName, widgetsToRestore[0].providerPackage)
+        assertEquals(clockProvider.className, widgetsToRestore[0].providerClass)
+        assertEquals(clockPlacement, widgetsToRestore[0].placement)
+
+        // Simulate host re-binding the restored widget under a new allocated ID #105.
+        controller.addRestoredDesktopWidget(105, widgetsToRestore[0].placement)
         runCurrent()
         val restored = controller.uiState.first {
-            it.appearance.gridColumns == 5 && it.appearance.iconPackPackage == "com.pack.icons"
+            it.appearance.gridColumns == 5 &&
+                it.appearance.iconPackPackage == "com.pack.icons" &&
+                it.desktopItems.any { d -> d is DesktopItem.Widget && d.appWidgetId == 105 }
         }
         assertEquals(0xFFF472B6L, restored.appearance.accentColor)
         assertEquals(Item.App(alpha.key), restored.pinnedSlots[1])
-        assertTrue(restored.desktopItems.isEmpty())
-        assertEquals(listOf(77), deletedWidgets)
+        assertEquals(
+            listOf(DesktopItem.Widget(105, clockPlacement)),
+            restored.desktopItems,
+        )
+        assertEquals(listOf(42, 77), deletedWidgets)
     }
 }

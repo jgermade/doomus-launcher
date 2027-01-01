@@ -18,6 +18,7 @@ import com.doomus.launcher.model.PanelOperations
 import com.doomus.launcher.model.PinnedPanelOperations
 import com.doomus.launcher.model.Placement
 import com.doomus.launcher.model.ReconciledPanel
+import com.doomus.launcher.model.WidgetBackupEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -339,7 +340,9 @@ class LauncherController(
         updateAppearance { AppearanceSettings() }
     }
 
-    fun exportLayoutJson(): String {
+    fun exportLayoutJson(
+        widgetProviderLookup: (appWidgetId: Int) -> ComponentKey? = { null },
+    ): String {
         val state = uiState.value
         val snapshot = LauncherLayout(
             pinnedRows = state.pinnedRows,
@@ -349,21 +352,29 @@ class LauncherController(
             general = state.general,
             appearance = state.appearance,
         )
-        return LayoutBackup.encode(snapshot)
+        return LayoutBackup.encode(snapshot, widgetProviderLookup)
     }
 
-    suspend fun importLayoutJson(jsonText: String): Result<Unit> {
-        val decoded = LayoutBackup.decodeForRestore(jsonText)
+    suspend fun importLayoutJson(jsonText: String): Result<List<WidgetBackupEntry>> {
+        val decoded = LayoutBackup.decodeBackup(jsonText)
         val restored = decoded.getOrElse { return Result.failure(it) }
         val existingWidgetIds = uiState.value.desktopItems
             .filterIsInstance<DesktopItem.Widget>()
             .map { it.appWidgetId }
         openGroupRef.value = null
-        layoutRepository.replaceLayout(restored)
+        layoutRepository.replaceLayout(restored.layout)
         for (widgetId in existingWidgetIds) {
             onWidgetDeleted(widgetId)
         }
-        return Result.success(Unit)
+        return Result.success(restored.widgets)
+    }
+
+    suspend fun addRestoredDesktopWidget(appWidgetId: Int, desiredPlacement: Placement) {
+        layoutRepository.appendDesktopWidget(
+            appWidgetId = appWidgetId,
+            desiredPlacement = desiredPlacement,
+            desktopRows = desktopGridFlow.value.rows,
+        )
     }
 
     fun moveOrSwapPinned(fromSlot: Int, toSlot: Int) {

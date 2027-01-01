@@ -19,6 +19,7 @@ import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.Placement
+import com.doomus.launcher.model.WidgetBackupEntry
 import com.doomus.launcher.model.WidgetResizeConstraints
 import com.doomus.launcher.model.WidgetSizing
 import kotlin.math.max
@@ -68,6 +69,7 @@ class WidgetHostController(
 
     private var isListening = false
     private var pendingRequest: PendingWidgetRequest? = null
+    private var pendingRestore: PendingWidgetRestore? = null
 
     private data class PendingWidgetRequest(
         val appWidgetId: Int,
@@ -76,6 +78,15 @@ class WidgetHostController(
         val isReconfigure: Boolean,
         val onCommitted: (appWidgetId: Int, placement: Placement) -> Unit,
         val onCancelled: (reason: String?) -> Unit,
+    )
+
+    private data class PendingWidgetRestore(
+        val queue: ArrayDeque<WidgetBackupEntry>,
+        val launchBindIntent: (Intent) -> Unit,
+        val onWidgetRestored: (appWidgetId: Int, placement: Placement) -> Unit,
+        val onFinished: (restoredCount: Int, skippedCount: Int) -> Unit,
+        var restoredCount: Int = 0,
+        var skippedCount: Int = 0,
     )
 
     fun startListening() {
@@ -96,6 +107,39 @@ class WidgetHostController(
 
     fun getProviderInfo(appWidgetId: Int): AppWidgetProviderInfo? =
         runCatching { appWidgetManager.getAppWidgetInfo(appWidgetId) }.getOrNull()
+
+    fun getWidgetProviderKey(appWidgetId: Int): ComponentKey? {
+        val info = getProviderInfo(appWidgetId) ?: return null
+        val serial = runCatching { userManager.getSerialNumberForUser(info.profile) }.getOrDefault(0L)
+        return ComponentKey(
+            packageName = info.provider.packageName,
+            className = info.provider.className,
+            userSerial = serial,
+        )
+    }
+
+    fun findProviderInfo(
+        providerPackage: String,
+        providerClass: String,
+        preferredUserSerial: Long,
+    ): AppWidgetProviderInfo? {
+        val profiles = runCatching { userManager.userProfiles }.getOrDefault(emptyList())
+        val orderedProfiles = profiles.sortedBy { profile ->
+            val serial = runCatching { userManager.getSerialNumberForUser(profile) }.getOrDefault(-1L)
+            if (serial == preferredUserSerial) 0 else 1
+        }
+        for (profile in orderedProfiles) {
+            val providers = runCatching {
+                appWidgetManager.getInstalledProvidersForProfile(profile)
+            }.getOrDefault(emptyList())
+            val match = providers.firstOrNull { info ->
+                info.provider.packageName == providerPackage &&
+                    info.provider.className == providerClass
+            }
+            if (match != null) return match
+        }
+        return null
+    }
 
     fun validWidgetIds(candidateIds: Collection<Int>): Set<Int> {
         if (candidateIds.isEmpty()) return emptySet()
@@ -160,6 +204,99 @@ class WidgetHostController(
     }
 
     fun beginAddWidget(
+        activity: Activity,
+        providerInfo: AppWidgetProviderInfo,
+        desiredPlacement: Placement,
+        launchBindIntent: (Intent) -> Unit,
+        onCommitted: (appWidgetId: Int, placement: Placement) -> Unit,
+        onCancelled: (reason: String?) -> Unit,
+    ) {
+        pendingRestore = null
+        startWidgetAddInternal(
+            activity = activity,
+            providerInfo = providerInfo,
+            desiredPlacement = desiredPlacement,
+            launchBindIntent = launchBindIntent,
+            onCommitted = onCommitted,
+            onCancelled = onCancelled,
+        )
+    }
+
+    fun restoreWidgets(
+        activity: Activity,
+        entries: List<WidgetBackupEntry>,
+        launchBindIntent: (Intent) -> Unit,
+        onWidgetRestored: (appWidgetId: Int, placement: Placement) -> Unit,
+        onFinished: (restoredCount: Int, skippedCount: Int) -> Unit,
+    ) {
+        cancelPendingRequest()
+        pendingRestore = null
+        if (entries.isEmpty()) {
+            onFinished(0, 0)
+            return
+        }
+        pendingRestore = PendingWidgetRestore(
+            queue = ArrayDeque(entries),
+            launchBindIntent = launchBindIntent,
+            onWidgetRestored = onWidgetRestored,
+            onFinished = onFinished,
+        )
+        processNextRestoreEntry(activity)
+    }
+
+    private fun processNextRestoreEntry(activity: Activity) {
+        while (true) {
+            val restore = pendingRestore ?: return
+            if (restore.queue.isEmpty()) {
+                pendingRestore = null
+                restore.onFinished(restore.restoredCount, restore.skippedCount)
+                return
+            }
+            val entry = restore.queue.removeFirst()
+            val providerInfo = findProviderInfo(
+                providerPackage = entry.providerPackage,
+                providerClass = entry.providerClass,
+                preferredUserSerial = entry.userSerial,
+            )
+            if (providerInfo == null) {
+                restore.skippedCount++
+                continue
+            }
+
+            var inSyncCall = true
+            var completedSync = false
+            startWidgetAddInternal(
+                activity = activity,
+                providerInfo = providerInfo,
+                desiredPlacement = entry.placement,
+                launchBindIntent = restore.launchBindIntent,
+                onCommitted = { appWidgetId, placement ->
+                    restore.restoredCount++
+                    restore.onWidgetRestored(appWidgetId, placement)
+                    if (inSyncCall) {
+                        completedSync = true
+                    } else {
+                        processNextRestoreEntry(activity)
+                    }
+                },
+                onCancelled = { _ ->
+                    restore.skippedCount++
+                    if (inSyncCall) {
+                        completedSync = true
+                    } else {
+                        processNextRestoreEntry(activity)
+                    }
+                },
+            )
+            inSyncCall = false
+            if (!completedSync) {
+                // Waiting asynchronously for ACTION_APPWIDGET_BIND or configure activity result.
+                return
+            }
+        }
+    }
+
+    private fun startWidgetAddInternal(
         activity: Activity,
         providerInfo: AppWidgetProviderInfo,
         desiredPlacement: Placement,
