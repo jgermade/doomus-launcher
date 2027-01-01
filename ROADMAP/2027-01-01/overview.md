@@ -118,10 +118,10 @@ sealed interface DesktopItem {
 - [x] Resolve touch conflicts between long-press, scroll, paging, and panel drag
 
 ### Phase 4: Polish
-- [ ] Settings (rows, columns, icon size)
-- [ ] Icon packs
-- [ ] Notification dots
-- [ ] Layout backup and restore
+- [x] Settings (rows, columns, icon size, colors, transparency)
+- [x] Icon packs
+- [x] Notification dots
+- [x] Layout backup and restore
 
 ## Schedule
 

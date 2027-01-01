@@ -77,6 +77,7 @@ import com.doomus.launcher.model.CellBounds
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.GroupPopupPositioning
 import com.doomus.launcher.model.Item
+import com.doomus.launcher.model.PackageUserKey
 
 @Composable
 fun GroupOverlay(
@@ -89,6 +90,8 @@ fun GroupOverlay(
     editable: Boolean = true,
     iconSize: Dp = 50.dp,
     labelSize: TextUnit = 11.sp,
+    notificationCounts: Map<PackageUserKey, Int> = emptyMap(),
+    showNotificationDots: Boolean = true,
     onCardBoundsChanged: (Rect) -> Unit,
     onCellBoundsChanged: (Int, CellBounds) -> Unit,
     onAppClick: (ComponentKey) -> Unit,
@@ -341,6 +344,9 @@ fun GroupOverlay(
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                        val hasBadge = showNotificationDots &&
+                            (notificationCounts[PackageUserKey(appKey.packageName, appKey.userSerial)] ?: 0) > 0
+                        Box(contentAlignment = Alignment.Center) {
                             CachedAppIcon(
                                 key = appKey,
                                 contentDescription = label,
@@ -348,6 +354,14 @@ fun GroupOverlay(
                                 cacheVersion = cacheVersion,
                                 size = iconSize,
                             )
+                            if (hasBadge && !isDraggedFromHere) {
+                                NotificationDot(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 2.dp, y = (-2).dp),
+                                )
+                            }
+                        }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = label,

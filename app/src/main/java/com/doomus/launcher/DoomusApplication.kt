@@ -5,18 +5,26 @@ import android.content.ComponentCallbacks2
 import androidx.compose.ui.graphics.ImageBitmap
 import com.doomus.launcher.data.AppRepository
 import com.doomus.launcher.data.IconCache
+import com.doomus.launcher.data.IconPackManager
 import com.doomus.launcher.data.LauncherAppsSource
 import com.doomus.launcher.data.LauncherIconLoader
 import com.doomus.launcher.data.LayoutRepository
+import com.doomus.launcher.data.NotificationBadgeStore
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.ui.LauncherController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class DoomusApplication : Application() {
 
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    lateinit var iconPackManager: IconPackManager
+        private set
 
     lateinit var iconCache: IconCache<ImageBitmap>
         private set
@@ -36,8 +44,9 @@ class DoomusApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         val densityDpi = resources.displayMetrics.densityDpi
+        iconPackManager = IconPackManager(context = this)
         iconCache = IconCache(
-            loader = LauncherIconLoader(this),
+            loader = LauncherIconLoader(this, iconPackManager = iconPackManager),
             initialDensityDpi = densityDpi,
         )
         appRepository = AppRepository(
@@ -57,7 +66,20 @@ class DoomusApplication : Application() {
             layoutRepository = layoutRepository,
             scope = applicationScope,
             onWidgetDeleted = widgetHostController::deleteWidget,
+            notificationCounts = NotificationBadgeStore.counts,
         )
+
+        applicationScope.launch {
+            layoutRepository.layout
+                .map { it.appearance.iconPackPackage }
+                .distinctUntilChanged()
+                .collect { packPackage ->
+                    val changed = iconPackManager.setActivePack(packPackage)
+                    if (changed) {
+                        iconCache.clear()
+                    }
+                }
+        }
     }
 
     override fun onTrimMemory(level: Int) {

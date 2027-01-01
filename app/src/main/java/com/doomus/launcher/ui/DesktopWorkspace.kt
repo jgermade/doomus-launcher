@@ -68,6 +68,7 @@ import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopGridConfig
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
+import com.doomus.launcher.model.PackageUserKey
 import com.doomus.launcher.model.Placement
 
 // Vertical spacing added to icon size so desktop & drawer cells keep identical pitch.
@@ -83,6 +84,8 @@ fun DesktopWorkspace(
     iconSize: Dp = 52.dp,
     labelSize: TextUnit = 12.sp,
     appsByKey: Map<ComponentKey, AppInfo>,
+    notificationCounts: Map<PackageUserKey, Int> = emptyMap(),
+    showNotificationDots: Boolean = true,
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
     widgetHostController: WidgetHostController,
@@ -191,6 +194,8 @@ fun DesktopWorkspace(
                         iconSize = iconSize,
                         labelSize = labelSize,
                         appsByKey = appsByKey,
+                        notificationCounts = notificationCounts,
+                        showNotificationDots = showNotificationDots,
                         iconCache = iconCache,
                         cacheVersion = cacheVersion,
                         widgetHostController = widgetHostController,
@@ -310,6 +315,8 @@ private fun DesktopGridPage(
     iconSize: Dp,
     labelSize: TextUnit,
     appsByKey: Map<ComponentKey, AppInfo>,
+    notificationCounts: Map<PackageUserKey, Int>,
+    showNotificationDots: Boolean,
     iconCache: IconCache<ImageBitmap>,
     cacheVersion: Long,
     widgetHostController: WidgetHostController,
@@ -458,6 +465,13 @@ private fun DesktopGridPage(
             ) {
                 when (desktopItem) {
                     is DesktopItem.Shortcut -> {
+                        val shortcutHasBadge = showNotificationDots && when (val target = desktopItem.item) {
+                            is Item.App ->
+                                (notificationCounts[PackageUserKey(target.key.packageName, target.key.userSerial)] ?: 0) > 0
+                            is Item.Group -> target.apps.any { k ->
+                                (notificationCounts[PackageUserKey(k.packageName, k.userSerial)] ?: 0) > 0
+                            }
+                        }
                         PanelItemTile(
                             item = desktopItem.item,
                             appsByKey = appsByKey,
@@ -466,6 +480,7 @@ private fun DesktopGridPage(
                             isBeingDragged = false,
                             isReorderTarget = false,
                             isGroupArmed = false,
+                            hasNotification = shortcutHasBadge,
                             iconSize = iconSize,
                             labelSize = labelSize,
                             modifier = Modifier

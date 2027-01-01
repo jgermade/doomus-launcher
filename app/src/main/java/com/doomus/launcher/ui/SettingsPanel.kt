@@ -3,6 +3,7 @@ package com.doomus.launcher.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,22 +33,28 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.doomus.launcher.R
+import com.doomus.launcher.data.IconPackInfo
+import com.doomus.launcher.data.IconPackManager
 import com.doomus.launcher.model.AppearanceSettings
 import com.doomus.launcher.model.GeneralSettings
 import kotlin.math.roundToInt
@@ -62,14 +69,25 @@ fun SettingsPanel(
     section: SettingsSection,
     general: GeneralSettings,
     appearance: AppearanceSettings,
+    iconPackManager: IconPackManager? = null,
+    isNotificationAccessGranted: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
     onSelectSection: (SettingsSection) -> Unit,
     onUpdateGeneral: ((GeneralSettings) -> GeneralSettings) -> Unit,
     onUpdateAppearance: ((AppearanceSettings) -> AppearanceSettings) -> Unit,
     onResetAppearance: () -> Unit,
+    onOpenNotificationAccess: () -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var installedIconPacks by remember { mutableStateOf<List<IconPackInfo>>(emptyList()) }
+    LaunchedEffect(iconPackManager, section) {
+        if (iconPackManager != null && section == SettingsSection.Appearance) {
+            installedIconPacks = iconPackManager.loadInstalledIconPacks()
+        }
+    }
     Column(modifier = modifier.fillMaxSize()) {
         // Section header
         Row(
@@ -145,35 +163,104 @@ fun SettingsPanel(
                         }
                     }
 
-                    item(key = "general-upcoming-header") {
-                        Text(
-                            text = stringResource(R.string.settings_group_upcoming),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                        )
+                    item(key = "general-notifications") {
+                        SettingsGroupCard(title = stringResource(R.string.settings_group_notifications)) {
+                            SettingsToggleRow(
+                                title = stringResource(R.string.settings_notification_dots_title),
+                                subtitle = stringResource(R.string.settings_notification_dots_summary),
+                                checked = general.showNotificationDots,
+                                onCheckedChange = { checked ->
+                                    onUpdateGeneral { it.copy(showNotificationDots = checked) }
+                                    if (checked && !isNotificationAccessGranted) {
+                                        onOpenNotificationAccess()
+                                    }
+                                },
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            if (isNotificationAccessGranted) {
+                                Text(
+                                    text = stringResource(R.string.settings_notification_access_granted),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .clickable(onClick = onOpenNotificationAccess)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_notification_access_grant),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    item(key = "upcoming-icon-packs") {
-                        SettingsUpcomingCard(
-                            title = stringResource(R.string.settings_section_icon_packs),
-                            subtitle = stringResource(R.string.settings_section_icon_packs_summary),
-                            icon = { ShapesGlyphIcon(color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        )
-                    }
-                    item(key = "upcoming-notifications") {
-                        SettingsUpcomingCard(
-                            title = stringResource(R.string.settings_section_notifications),
-                            subtitle = stringResource(R.string.settings_section_notifications_summary),
-                            icon = { DotGlyphIcon(color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        )
-                    }
-                    item(key = "upcoming-backup") {
-                        SettingsUpcomingCard(
-                            title = stringResource(R.string.settings_section_backup),
-                            subtitle = stringResource(R.string.settings_section_backup_summary),
-                            icon = { LayersGlyphIcon(color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        )
+                    item(key = "general-backup") {
+                        SettingsGroupCard(title = stringResource(R.string.settings_group_backup)) {
+                            Text(
+                                text = stringResource(R.string.settings_backup_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .clickable(onClick = onExportBackup)
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_backup_export),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0x1EFFFFFF))
+                                        .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp))
+                                        .clickable(onClick = onImportBackup)
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_backup_import),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -275,7 +362,46 @@ fun SettingsPanel(
                         }
                     }
 
-                    // 2. Colors (accent + drawer & overlay background)
+                    // 2. Icon pack selector
+                    item(key = "appearance-icon-pack") {
+                        SettingsGroupCard(title = stringResource(R.string.appearance_group_icon_pack)) {
+                            IconPackOptionRow(
+                                label = stringResource(R.string.appearance_icon_pack_default),
+                                selected = appearance.iconPackPackage == null,
+                                iconBitmap = null,
+                                onClick = {
+                                    onUpdateAppearance { it.copy(iconPackPackage = null) }
+                                },
+                            )
+                            for (pack in installedIconPacks) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                var preview by remember(pack.packageName) {
+                                    mutableStateOf<ImageBitmap?>(null)
+                                }
+                                LaunchedEffect(pack.packageName, iconPackManager) {
+                                    preview = iconPackManager?.loadPackPreviewIcon(pack.packageName)
+                                }
+                                IconPackOptionRow(
+                                    label = pack.label,
+                                    selected = appearance.iconPackPackage == pack.packageName,
+                                    iconBitmap = preview,
+                                    onClick = {
+                                        onUpdateAppearance { it.copy(iconPackPackage = pack.packageName) }
+                                    },
+                                )
+                            }
+                            if (installedIconPacks.isEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(R.string.appearance_icon_pack_empty_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. Colors (accent + drawer & overlay background)
                     item(key = "appearance-colors") {
                         SettingsGroupCard(title = stringResource(R.string.appearance_group_colors)) {
                             ColorSwatchRow(
@@ -515,55 +641,71 @@ private fun SettingsHeaderAction(
 }
 
 @Composable
-private fun SettingsUpcomingCard(
-    title: String,
-    subtitle: String,
-    icon: @Composable () -> Unit,
+private fun IconPackOptionRow(
+    label: String,
+    selected: Boolean,
+    iconBitmap: ImageBitmap?,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(0.55f)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x1EFFFFFF))
-            .border(1.dp, Color(0x1CFFFFFF), RoundedCornerShape(18.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                else Color(0x14FFFFFF),
+            )
+            .border(
+                width = 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else Color(0x1CFFFFFF),
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0x1EFFFFFF)),
-            contentAlignment = Alignment.Center,
-        ) {
-            icon()
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = label,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x26FFFFFF)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label.firstOrNull()?.uppercaseChar()?.toString().orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
             Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color(0x22FFFFFF))
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.settings_soon_badge),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "✓",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -750,53 +892,5 @@ private fun BackArrowGlyphIcon(
             strokeWidth = strokeWidth,
             cap = StrokeCap.Round,
         )
-    }
-}
-
-@Composable
-private fun ShapesGlyphIcon(color: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
-        val stroke = Stroke(width = size.minDimension * 0.11f, cap = StrokeCap.Round)
-        drawRect(
-            color = color,
-            topLeft = Offset(size.width * 0.15f, size.height * 0.15f),
-            size = androidx.compose.ui.geometry.Size(size.width * 0.32f, size.height * 0.32f),
-            style = stroke,
-        )
-        drawCircle(
-            color = color,
-            radius = size.minDimension * 0.18f,
-            center = Offset(size.width * 0.70f, size.height * 0.70f),
-            style = stroke,
-        )
-    }
-}
-
-@Composable
-private fun DotGlyphIcon(color: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
-        val stroke = Stroke(width = size.minDimension * 0.11f, cap = StrokeCap.Round)
-        drawCircle(color = color, radius = size.minDimension * 0.38f, style = stroke)
-        drawCircle(
-            color = color,
-            radius = size.minDimension * 0.14f,
-            center = Offset(size.width * 0.76f, size.height * 0.24f),
-        )
-    }
-}
-
-@Composable
-private fun LayersGlyphIcon(color: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
-        val strokeWidth = size.minDimension * 0.11f
-        for (yFrac in listOf(0.28f, 0.52f, 0.76f)) {
-            drawLine(
-                color = color,
-                start = Offset(size.width * 0.18f, size.height * yFrac),
-                end = Offset(size.width * 0.82f, size.height * yFrac),
-                strokeWidth = strokeWidth,
-                cap = StrokeCap.Round,
-            )
-        }
     }
 }

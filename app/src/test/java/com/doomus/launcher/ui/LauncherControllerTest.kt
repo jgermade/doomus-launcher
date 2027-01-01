@@ -13,10 +13,12 @@ import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopItem
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
+import com.doomus.launcher.model.PackageUserKey
 import com.doomus.launcher.model.Placement
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -523,5 +525,81 @@ class LauncherControllerTest {
         assertEquals(listOf(Item.App(alpha.key)), updatedGeneral.drawerItems)
         assertFalse(layoutRepo.layout.first().general.collapseToDockOnReturn)
         assertTrue(layoutRepo.layout.first().general.showPinnedInDrawer)
+    }
+
+    @Test
+    fun notificationDots_andBackupRestore_workEndToEndAndFreeReplacedWidgets() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val alpha = app("a", "Alpha")
+        val beta = app("b", "Beta")
+        val badges = MutableStateFlow<Map<PackageUserKey, Int>>(emptyMap())
+        val deletedWidgets = mutableListOf<Int>()
+
+        val appRepo = AppRepository(
+            appSource = FakeAppSource(listOf(alpha, beta)),
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+        )
+        val layoutRepo = LayoutRepository(
+            DataStoreFactory.create(
+                serializer = LauncherLayoutSerializer,
+                corruptionHandler = ReplaceFileCorruptionHandler { LauncherLayout() },
+                scope = backgroundScope,
+                produceFile = { tempFolder.newFile("phase4_controller_layout.json") },
+            ),
+        )
+        val controller = LauncherController(
+            appRepository = appRepo,
+            layoutRepository = layoutRepo,
+            scope = backgroundScope,
+            onWidgetDeleted = { deletedWidgets += it },
+            notificationCounts = badges,
+        )
+        runCurrent()
+        controller.uiState.first { it.drawerItems.size == 2 }
+
+        // Notification dot shows on app and on any group containing that app.
+        badges.value = mapOf(PackageUserKey(alpha.key.packageName, 0L) to 3)
+        runCurrent()
+        val withBadge = controller.uiState.first { it.notificationCounts.isNotEmpty() }
+        assertTrue(withBadge.hasNotification(Item.App(alpha.key)))
+        assertFalse(withBadge.hasNotification(Item.App(beta.key)))
+        assertTrue(withBadge.hasNotification(Item.Group("g", "G", listOf(beta.key, alpha.key))))
+
+        // Disabling notification dots hides all dots immediately.
+        controller.updateGeneralSettings { it.copy(showNotificationDots = false) }
+        runCurrent()
+        val dotsOff = controller.uiState.first { !it.general.showNotificationDots }
+        assertFalse(dotsOff.hasNotification(Item.App(alpha.key)))
+
+        // Customize appearance + pin Alpha, export backup JSON, then mutate state & add a widget.
+        controller.updateAppearance {
+            it.copy(gridColumns = 5, accentColor = 0xFFF472B6L, iconPackPackage = "com.pack.icons")
+        }
+        controller.pinDrawerItemToSlot(Item.App(alpha.key), targetSlot = 1)
+        runCurrent()
+        controller.uiState.first {
+            it.appearance.gridColumns == 5 && it.pinnedSlots[1] == Item.App(alpha.key)
+        }
+        val exportedJson = controller.exportLayoutJson()
+
+        controller.resetAppearance()
+        controller.addDesktopWidget(77, Placement(0, 0, 0, 2, 1))
+        runCurrent()
+        controller.uiState.first {
+            it.appearance.gridColumns == 4 && it.desktopItems.any { d -> d is DesktopItem.Widget }
+        }
+
+        // Restoring backup restores grid/accent/iconPack/pinnedSlots and deletes existing widget #77.
+        val importResult = controller.importLayoutJson(exportedJson)
+        assertTrue(importResult.isSuccess)
+        runCurrent()
+        val restored = controller.uiState.first {
+            it.appearance.gridColumns == 5 && it.appearance.iconPackPackage == "com.pack.icons"
+        }
+        assertEquals(0xFFF472B6L, restored.appearance.accentColor)
+        assertEquals(Item.App(alpha.key), restored.pinnedSlots[1])
+        assertTrue(restored.desktopItems.isEmpty())
+        assertEquals(listOf(77), deletedWidgets)
     }
 }

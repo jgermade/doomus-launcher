@@ -100,6 +100,17 @@ class LayoutRepository(
         }
     }
 
+    suspend fun replaceLayout(layout: LauncherLayout) {
+        val sanitized = layout.copy(
+            pinnedRows = layout.pinnedRows.coerceIn(
+                LauncherLayout.MIN_PINNED_ROWS,
+                LauncherLayout.MAX_PINNED_ROWS,
+            ),
+            appearance = layout.appearance.clamped(),
+        )
+        dataStore.updateData { sanitized }
+    }
+
     companion object {
         private const val DATA_STORE_FILE_NAME = "doomus_layout.json"
 

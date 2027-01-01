@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -140,6 +141,7 @@ fun PanelItemTile(
     isReorderTarget: Boolean,
     isGroupArmed: Boolean,
     showLabel: Boolean = true,
+    hasNotification: Boolean = false,
     iconSize: Dp = 52.dp,
     labelSize: TextUnit = 12.sp,
     modifier: Modifier = Modifier,
@@ -204,6 +206,14 @@ fun PanelItemTile(
                     cacheVersion = cacheVersion,
                     size = iconSize,
                     highlighted = isGroupArmed,
+                )
+            }
+
+            if (hasNotification && !isBeingDragged) {
+                NotificationDot(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp),
                 )
             }
         }
@@ -358,4 +368,17 @@ fun FloatingWidgetDragPreview(
             color = MaterialTheme.colorScheme.primary,
         )
     }
+}
+
+@Composable
+fun NotificationDot(
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(11.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary)
+            .border(1.5.dp, Color(0xFF14171F), CircleShape),
+    )
 }

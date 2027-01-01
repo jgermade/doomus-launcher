@@ -127,6 +127,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
+import com.doomus.launcher.data.IconPackManager
+import com.doomus.launcher.data.NotificationBadgeStore
 import com.doomus.launcher.data.NotificationShadeHelper
 import com.doomus.launcher.data.WidgetHostController
 import com.doomus.launcher.model.CellBounds
@@ -173,6 +175,8 @@ fun LauncherScreen(
     controller: LauncherController,
     iconCache: IconCache<ImageBitmap>,
     widgetHostController: WidgetHostController,
+    iconPackManager: IconPackManager? = null,
+    isNotificationAccessGranted: Boolean = false,
     onRequestAddWidget: (
         providerInfo: AppWidgetProviderInfo,
         desiredPlacement: Placement,
@@ -182,6 +186,9 @@ fun LauncherScreen(
         appWidgetId: Int,
         onError: () -> Unit,
     ) -> Unit,
+    onRequestExportBackup: () -> Unit = {},
+    onRequestImportBackup: () -> Unit = {},
+    statusMessages: Flow<String> = emptyFlow(),
     homeReturnEvents: Flow<Boolean> = emptyFlow(),
     modifier: Modifier = Modifier,
 ) {
@@ -487,6 +494,13 @@ fun LauncherScreen(
             if (validIds.size < widgetIds.size) {
                 controller.pruneInvalidWidgets(validIds)
             }
+        }
+    }
+
+    // Display backup / activity-level status feedback in the launcher Snackbar.
+    LaunchedEffect(statusMessages) {
+        statusMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
         }
     }
 
@@ -1591,6 +1605,8 @@ fun LauncherScreen(
                 iconSize = iconSizeDp,
                 labelSize = labelSizeSp,
                 appsByKey = uiState.appsByKey,
+                notificationCounts = uiState.notificationCounts,
+                showNotificationDots = uiState.general.showNotificationDots,
                 iconCache = iconCache,
                 cacheVersion = cacheVersion,
                 widgetHostController = widgetHostController,
@@ -1948,11 +1964,18 @@ fun LauncherScreen(
                         section = settingsSection,
                         general = uiState.general,
                         appearance = appearance,
+                        iconPackManager = iconPackManager,
+                        isNotificationAccessGranted = isNotificationAccessGranted,
                         listState = settingsListState,
                         onSelectSection = { settingsSection = it },
                         onUpdateGeneral = controller::updateGeneralSettings,
                         onUpdateAppearance = controller::updateAppearance,
                         onResetAppearance = controller::resetAppearance,
+                        onOpenNotificationAccess = {
+                            NotificationBadgeStore.openListenerSettings(context)
+                        },
+                        onExportBackup = onRequestExportBackup,
+                        onImportBackup = onRequestImportBackup,
                         onClose = { isSettingsOpen = false },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -2081,6 +2104,7 @@ fun LauncherScreen(
                                         isBeingDragged = false,
                                         isReorderTarget = false,
                                         isGroupArmed = false,
+                                        hasNotification = uiState.hasNotification(Item.App(app.key)),
                                         iconSize = iconSizeDp,
                                         labelSize = labelSizeSp,
                                         modifier = Modifier
@@ -2366,6 +2390,7 @@ fun LauncherScreen(
                                     isReorderTarget = !isDragged && isDropTarget,
                                     isGroupArmed = isGroupArmed,
                                     showLabel = true,
+                                    hasNotification = uiState.hasNotification(slotItem),
                                     iconSize = iconSizeDp,
                                     labelSize = labelSizeSp,
                                     modifier = Modifier
@@ -2467,6 +2492,7 @@ fun LauncherScreen(
                                     isReorderTarget = isReorderTarget,
                                     isGroupArmed = isGroupArmed,
                                     showLabel = true,
+                                    hasNotification = uiState.hasNotification(item),
                                     iconSize = iconSizeDp,
                                     labelSize = labelSizeSp,
                                     modifier = Modifier
@@ -2517,6 +2543,8 @@ fun LauncherScreen(
                 editable = uiState.isOpenGroupEditable,
                 iconSize = iconSizeDp,
                 labelSize = labelSizeSp,
+                notificationCounts = uiState.notificationCounts,
+                showNotificationDots = uiState.general.showNotificationDots,
                 onCardBoundsChanged = { groupCardBounds = it },
                 onCellBoundsChanged = { idx, bounds -> groupCellBounds[idx] = bounds },
                 onAppClick = { key ->

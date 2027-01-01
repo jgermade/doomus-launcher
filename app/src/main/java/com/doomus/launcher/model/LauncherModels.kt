@@ -54,6 +54,7 @@ sealed interface DesktopItem {
 data class GeneralSettings(
     val collapseToDockOnReturn: Boolean = true,
     val showPinnedInDrawer: Boolean = false,
+    val showNotificationDots: Boolean = true,
 )
 
 @Serializable
@@ -67,6 +68,7 @@ data class AppearanceSettings(
     val overlayBgColor: Long = DEFAULT_OVERLAY_BG_COLOR,
     val overlayAlpha: Float = DEFAULT_OVERLAY_ALPHA,
     val overlayBlurDp: Float = DEFAULT_OVERLAY_BLUR_DP,
+    val iconPackPackage: String? = null,
 ) {
     fun clamped(): AppearanceSettings = copy(
         gridColumns = gridColumns.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
@@ -75,6 +77,7 @@ data class AppearanceSettings(
         panelAlpha = panelAlpha.coerceIn(MIN_PANEL_ALPHA, MAX_PANEL_ALPHA),
         overlayAlpha = overlayAlpha.coerceIn(MIN_OVERLAY_ALPHA, MAX_OVERLAY_ALPHA),
         overlayBlurDp = overlayBlurDp.coerceIn(MIN_OVERLAY_BLUR_DP, MAX_OVERLAY_BLUR_DP),
+        iconPackPackage = iconPackPackage?.takeIf { it.isNotBlank() },
     )
 
     companion object {

@@ -12,6 +12,8 @@ import com.doomus.launcher.model.DesktopOperations
 import com.doomus.launcher.model.GeneralSettings
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.LauncherLayout
+import com.doomus.launcher.model.LayoutBackup
+import com.doomus.launcher.model.PackageUserKey
 import com.doomus.launcher.model.PanelOperations
 import com.doomus.launcher.model.PinnedPanelOperations
 import com.doomus.launcher.model.Placement
@@ -57,6 +59,7 @@ data class LauncherUiState(
     val desktopGrid: DesktopGridConfig = DesktopGridConfig(),
     val general: GeneralSettings = GeneralSettings(),
     val appearance: AppearanceSettings = AppearanceSettings(),
+    val notificationCounts: Map<PackageUserKey, Int> = emptyMap(),
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val searchResults: List<AppInfo> = emptyList(),
@@ -86,6 +89,17 @@ data class LauncherUiState(
 
     val isOpenGroupEditable: Boolean
         get() = openGroupRef is OpenGroupRef.PanelGroup
+
+    fun hasNotification(item: Item): Boolean {
+        if (!general.showNotificationDots || notificationCounts.isEmpty()) return false
+        return when (item) {
+            is Item.App ->
+                (notificationCounts[PackageUserKey(item.key.packageName, item.key.userSerial)] ?: 0) > 0
+            is Item.Group -> item.apps.any { key ->
+                (notificationCounts[PackageUserKey(key.packageName, key.userSerial)] ?: 0) > 0
+            }
+        }
+    }
 }
 
 class LauncherController(
@@ -94,6 +108,7 @@ class LauncherController(
     private val scope: CoroutineScope,
     initialDesktopGrid: DesktopGridConfig = DesktopGridConfig(),
     private val onWidgetDeleted: (Int) -> Unit = {},
+    notificationCounts: StateFlow<Map<PackageUserKey, Int>> = MutableStateFlow(emptyMap()),
 ) {
     private val searchQuery = MutableStateFlow("")
     private val isSearchActive = MutableStateFlow(false)
@@ -123,7 +138,8 @@ class LauncherController(
         layoutRepository.layout,
         panelControls,
         desktopGridFlow,
-    ) { installedApps, layout, controls, currentGrid ->
+        notificationCounts,
+    ) { installedApps, layout, controls, currentGrid, badges ->
         val personalSerial = appRepository.personalUserSerial
         val appsByKey = installedApps.associateBy { it.key }
         val hasWorkProfile = installedApps.any { it.key.userSerial != personalSerial }
@@ -188,6 +204,7 @@ class LauncherController(
             desktopGrid = effectiveGrid,
             general = layout.general,
             appearance = appearance,
+            notificationCounts = badges,
             searchQuery = controls.searchQuery,
             isSearchActive = controls.isSearchActive,
             searchResults = filtered,
@@ -320,6 +337,33 @@ class LauncherController(
 
     fun resetAppearance() {
         updateAppearance { AppearanceSettings() }
+    }
+
+    fun exportLayoutJson(): String {
+        val state = uiState.value
+        val snapshot = LauncherLayout(
+            pinnedRows = state.pinnedRows,
+            pinnedSlots = state.pinnedSlots,
+            drawerGroups = state.reconciledPanel.drawerGroups,
+            desktopItems = state.desktopItems,
+            general = state.general,
+            appearance = state.appearance,
+        )
+        return LayoutBackup.encode(snapshot)
+    }
+
+    suspend fun importLayoutJson(jsonText: String): Result<Unit> {
+        val decoded = LayoutBackup.decodeForRestore(jsonText)
+        val restored = decoded.getOrElse { return Result.failure(it) }
+        val existingWidgetIds = uiState.value.desktopItems
+            .filterIsInstance<DesktopItem.Widget>()
+            .map { it.appWidgetId }
+        openGroupRef.value = null
+        layoutRepository.replaceLayout(restored)
+        for (widgetId in existingWidgetIds) {
+            onWidgetDeleted(widgetId)
+        }
+        return Result.success(Unit)
     }
 
     fun moveOrSwapPinned(fromSlot: Int, toSlot: Int) {
