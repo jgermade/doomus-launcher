@@ -159,7 +159,7 @@ private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
 private val GROUP_EXIT_MARGIN = 4.dp
 private val PANEL_AUTOSCROLL_EDGE = 64.dp
 private val PANEL_AUTOSCROLL_MAX_SPEED = 780.dp
-private val CONTEXT_MENU_DRAG_PROMOTE_SLOP = 12.dp
+private val CONTEXT_MENU_DRAG_PROMOTE_SLOP = 24.dp
 private val EDGE_FLIP_THRESHOLD = 36.dp
 private const val EDGE_FLIP_DELAY_MS = 450L
 private val NOTIFICATION_PULL_DOWN_THRESHOLD = 48.dp
@@ -2470,7 +2470,12 @@ fun LauncherScreen(
                                                 bottom = rect.bottom,
                                             )
                                         }
-                                        .clickable(enabled = dragSession == null && slotInteractive) {
+                                        .clickable(
+                                            enabled = dragSession == null &&
+                                                appContextMenu == null &&
+                                                slotInteractive,
+                                        ) {
+                                            if (dragSession != null || appContextMenu != null) return@clickable
                                             when (slotItem) {
                                                 is Item.App -> launchWithFeedback(slotItem.key)
                                                 is Item.Group -> {
@@ -2572,7 +2577,12 @@ fun LauncherScreen(
                                                 bottom = rect.bottom,
                                             )
                                         }
-                                        .clickable(enabled = dragSession == null && drawerInteractive) {
+                                        .clickable(
+                                            enabled = dragSession == null &&
+                                                appContextMenu == null &&
+                                                drawerInteractive,
+                                        ) {
+                                            if (dragSession != null || appContextMenu != null) return@clickable
                                             when (item) {
                                                 is Item.App -> launchWithFeedback(item.key)
                                                 is Item.Group -> {
