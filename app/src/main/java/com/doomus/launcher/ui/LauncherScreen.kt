@@ -26,13 +26,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.foundation.gestures.TargetedFlingBehavior
-import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -217,16 +216,19 @@ fun LauncherScreen(
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = 220f,
+            visibilityThreshold = 1f,
         )
     }
     val tapPanelSnapSpec = remember {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = 420f,
+            visibilityThreshold = 1f,
         )
     }
     var targetOverlayDetent by remember { mutableStateOf<PanelDetent?>(null) }
     var panelAnimToken by remember { mutableIntStateOf(0) }
+    var panelAnimJob by remember { mutableStateOf<Job?>(null) }
 
     fun animatePanelTo(
         detent: PanelDetent,
@@ -234,12 +236,14 @@ fun LauncherScreen(
     ) {
         val token = ++panelAnimToken
         targetOverlayDetent = detent
-        scope.launch {
+        panelAnimJob?.cancel()
+        panelAnimJob = scope.launch {
             try {
                 panelState.animateTo(detent, spec)
             } finally {
                 if (panelAnimToken == token) {
                     targetOverlayDetent = null
+                    panelAnimJob = null
                 }
             }
         }
@@ -276,47 +280,55 @@ fun LauncherScreen(
 
     // Inertia-aware snap: stationary release settles gently by zone; release in motion preserves
     // momentum into the next detent (or glides straight to Open/Closed on a fast flick).
-    val flingBehavior = remember(panelState, panelSnapSpec) {
-        object : TargetedFlingBehavior {
-            override suspend fun ScrollScope.performFling(
-                initialVelocity: Float,
-                onRemainingDistanceUpdated: (Float) -> Unit,
-            ): Float {
-                val startOffset = panelState.offset
-                if (startOffset.isNaN()) return 0f
-                val targetDetent = resolveDetentForRelease(startOffset, initialVelocity)
-                val targetOffset = panelState.anchors.positionOf(targetDetent)
-                if (targetOffset.isNaN()) return 0f
+    fun settlePanelAfterDrag(initialVelocity: Float) {
+        val startOffset = panelState.offset
+        if (startOffset.isNaN()) return
+        val targetDetent = resolveDetentForRelease(startOffset, initialVelocity)
+        val targetOffset = panelState.anchors.positionOf(targetDetent)
+        if (targetOffset.isNaN()) return
 
-                val movingTowardTarget = (targetOffset - startOffset) * initialVelocity > 0f
-                val effectiveVelocity = if (movingTowardTarget) {
-                    initialVelocity.coerceIn(-4500f, 4500f)
-                } else {
-                    0f
-                }
+        val movingTowardTarget = (targetOffset - startOffset) * initialVelocity > 0f
+        val effectiveVelocity = if (movingTowardTarget) {
+            initialVelocity.coerceIn(-4500f, 4500f)
+        } else {
+            0f
+        }
 
-                var previous = startOffset
-                val token = ++panelAnimToken
-                targetOverlayDetent = targetDetent
-                try {
-                    animate(
-                        initialValue = startOffset,
-                        targetValue = targetOffset,
-                        initialVelocity = effectiveVelocity,
-                        animationSpec = panelSnapSpec,
-                    ) { value, _ ->
-                        val delta = value - previous
-                        previous = value
-                        scrollBy(delta)
-                        onRemainingDistanceUpdated(targetOffset - value)
-                    }
-                } finally {
-                    if (panelAnimToken == token) {
-                        targetOverlayDetent = null
+        val token = ++panelAnimToken
+        targetOverlayDetent = targetDetent
+        panelAnimJob?.cancel()
+        panelAnimJob = scope.launch {
+            try {
+                panelState.anchoredDrag(targetDetent) { anchorsForDrag, latestTarget ->
+                    val dest = anchorsForDrag.positionOf(latestTarget)
+                    if (!dest.isNaN()) {
+                        animate(
+                            initialValue = panelState.offset.takeIf { !it.isNaN() } ?: startOffset,
+                            targetValue = dest,
+                            initialVelocity = effectiveVelocity,
+                            animationSpec = panelSnapSpec,
+                        ) { value, velocity ->
+                            dragTo(value, velocity)
+                        }
                     }
                 }
-                return 0f
+            } finally {
+                if (panelAnimToken == token) {
+                    targetOverlayDetent = null
+                    panelAnimJob = null
+                }
             }
+        }
+    }
+
+    val backgroundDragState = rememberDraggableState { delta ->
+        if (!panelState.offset.isNaN()) {
+            panelState.dispatchRawDelta(delta)
+        }
+    }
+    val panelSheetDragState = rememberDraggableState { delta ->
+        if (!panelState.offset.isNaN()) {
+            panelState.dispatchRawDelta(delta)
         }
     }
 
@@ -563,6 +575,8 @@ fun LauncherScreen(
                     animatePanelTo(PanelDetent.Closed, tapPanelSnapSpec)
                 } else {
                     panelAnimToken++
+                    panelAnimJob?.cancel()
+                    panelAnimJob = null
                     targetOverlayDetent = null
                     panelState.snapTo(PanelDetent.Closed)
                 }
@@ -1548,10 +1562,16 @@ fun LauncherScreen(
 
                     return when {
                         deltaY < 0f && offset > openOffsetPx + 0.5f -> {
+                            panelAnimJob?.cancel()
+                            panelAnimJob = null
+                            targetOverlayDetent = null
                             val consumed = panelState.dispatchRawDelta(deltaY)
                             Offset(0f, consumed)
                         }
                         deltaY > 0f && listAtTop && offset < closedOffsetPx - 0.5f -> {
+                            panelAnimJob?.cancel()
+                            panelAnimJob = null
+                            targetOverlayDetent = null
                             val consumed = panelState.dispatchRawDelta(deltaY)
                             Offset(0f, consumed)
                         }
@@ -1640,15 +1660,23 @@ fun LauncherScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .anchoredDraggable(
-                    state = panelState,
+                .draggable(
+                    state = backgroundDragState,
                     orientation = Orientation.Vertical,
                     enabled = dragSession == null &&
                         appContextMenu == null &&
                         desktopContextMenu == null &&
                         uiState.openGroupRef == null &&
                         resizingWidgetId == null,
-                    flingBehavior = flingBehavior,
+                    startDragImmediately = false,
+                    onDragStarted = {
+                        panelAnimJob?.cancel()
+                        panelAnimJob = null
+                        targetOverlayDetent = null
+                    },
+                    onDragStopped = { velocity ->
+                        settlePanelAfterDrag(velocity)
+                    },
                 ),
         ) {
             DesktopWorkspace(
@@ -1968,11 +1996,19 @@ fun LauncherScreen(
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(panelBgColor.copy(alpha = panelBgAlpha))
                 .nestedScroll(nestedScrollConnection)
-                .anchoredDraggable(
-                    state = panelState,
+                .draggable(
+                    state = panelSheetDragState,
                     orientation = Orientation.Vertical,
                     enabled = dragSession == null && appContextMenu == null && !isResizingDivider,
-                    flingBehavior = flingBehavior,
+                    startDragImmediately = false,
+                    onDragStarted = {
+                        panelAnimJob?.cancel()
+                        panelAnimJob = null
+                        targetOverlayDetent = null
+                    },
+                    onDragStopped = { velocity ->
+                        settlePanelAfterDrag(velocity)
+                    },
                 )
                 .padding(bottom = navBarBottomDp),
         ) {
