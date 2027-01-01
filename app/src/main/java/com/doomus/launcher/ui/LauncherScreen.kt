@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -218,6 +219,32 @@ fun LauncherScreen(
             stiffness = 220f,
         )
     }
+    val tapPanelSnapSpec = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 420f,
+        )
+    }
+    var targetOverlayDetent by remember { mutableStateOf<PanelDetent?>(null) }
+    var panelAnimToken by remember { mutableIntStateOf(0) }
+
+    fun animatePanelTo(
+        detent: PanelDetent,
+        spec: AnimationSpec<Float> = panelSnapSpec,
+    ) {
+        val token = ++panelAnimToken
+        targetOverlayDetent = detent
+        scope.launch {
+            try {
+                panelState.animateTo(detent, spec)
+            } finally {
+                if (panelAnimToken == token) {
+                    targetOverlayDetent = null
+                }
+            }
+        }
+    }
+
     var openAnchorPx by remember { mutableFloatStateOf(0f) }
     var halfAnchorPx by remember { mutableFloatStateOf(0f) }
     var closedAnchorPx by remember { mutableFloatStateOf(0f) }
@@ -269,16 +296,24 @@ fun LauncherScreen(
                 }
 
                 var previous = startOffset
-                animate(
-                    initialValue = startOffset,
-                    targetValue = targetOffset,
-                    initialVelocity = effectiveVelocity,
-                    animationSpec = panelSnapSpec,
-                ) { value, _ ->
-                    val delta = value - previous
-                    previous = value
-                    scrollBy(delta)
-                    onRemainingDistanceUpdated(targetOffset - value)
+                val token = ++panelAnimToken
+                targetOverlayDetent = targetDetent
+                try {
+                    animate(
+                        initialValue = startOffset,
+                        targetValue = targetOffset,
+                        initialVelocity = effectiveVelocity,
+                        animationSpec = panelSnapSpec,
+                    ) { value, _ ->
+                        val delta = value - previous
+                        previous = value
+                        scrollBy(delta)
+                        onRemainingDistanceUpdated(targetOffset - value)
+                    }
+                } finally {
+                    if (panelAnimToken == token) {
+                        targetOverlayDetent = null
+                    }
                 }
                 return 0f
             }
@@ -525,8 +560,10 @@ fun LauncherScreen(
                 panelState.targetValue != PanelDetent.Closed
             ) {
                 if (animateReturn) {
-                    panelState.animateTo(PanelDetent.Closed, panelSnapSpec)
+                    animatePanelTo(PanelDetent.Closed, tapPanelSnapSpec)
                 } else {
+                    panelAnimToken++
+                    targetOverlayDetent = null
                     panelState.snapTo(PanelDetent.Closed)
                 }
             }
@@ -601,8 +638,8 @@ fun LauncherScreen(
             resizingWidgetId != null -> resizingWidgetId = null
             uiState.openGroupRef != null -> controller.closeGroup()
             uiState.isSearchActive || uiState.searchQuery.isNotEmpty() -> controller.closeSearch()
-            panelState.currentValue != PanelDetent.Closed -> {
-                scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
+            panelState.currentValue != PanelDetent.Closed || targetOverlayDetent != null -> {
+                animatePanelTo(PanelDetent.Closed, tapPanelSnapSpec)
             }
             pagerState.currentPage != 0 -> {
                 scope.launch { pagerState.animateScrollToPage(0) }
@@ -1474,17 +1511,25 @@ fun LauncherScreen(
                     } else {
                         0f
                     }
-                    panelState.anchoredDrag(targetDetent) { anchorsForDrag, latestTarget ->
-                        val dest = anchorsForDrag.positionOf(latestTarget)
-                        if (!dest.isNaN()) {
-                            animate(
-                                initialValue = panelState.offset.takeIf { !it.isNaN() } ?: offset,
-                                targetValue = dest,
-                                initialVelocity = effectiveVelocity,
-                                animationSpec = panelSnapSpec,
-                            ) { value, velocity ->
-                                dragTo(value, velocity)
+                    val token = ++panelAnimToken
+                    targetOverlayDetent = targetDetent
+                    try {
+                        panelState.anchoredDrag(targetDetent) { anchorsForDrag, latestTarget ->
+                            val dest = anchorsForDrag.positionOf(latestTarget)
+                            if (!dest.isNaN()) {
+                                animate(
+                                    initialValue = panelState.offset.takeIf { !it.isNaN() } ?: offset,
+                                    targetValue = dest,
+                                    initialVelocity = effectiveVelocity,
+                                    animationSpec = panelSnapSpec,
+                                ) { value, velocity ->
+                                    dragTo(value, velocity)
+                                }
                             }
+                        }
+                    } finally {
+                        if (panelAnimToken == token) {
+                            targetOverlayDetent = null
                         }
                     }
                 }
@@ -1589,8 +1634,8 @@ fun LauncherScreen(
             (if (showDesktopDropZone) 0.08f else 0f)
         val overlayBgColor = Color(appearance.overlayBgColor)
         val overlayBlurRadius = appearance.overlayBlurDp.dp * overlayProgress
-        val isPanelExpanded = panelState.currentValue != PanelDetent.Closed ||
-            (panelState.targetValue != PanelDetent.Closed && openProgress > 0.02f)
+        val effectivePanelDetent = targetOverlayDetent ?: panelState.currentValue
+        val isPanelExpanded = effectivePanelDetent != PanelDetent.Closed
 
         Box(
             modifier = Modifier
@@ -1621,7 +1666,7 @@ fun LauncherScreen(
                 widgetHostController = widgetHostController,
                 resizingWidgetId = resizingWidgetId,
                 dragSession = dragSession,
-                isPanelInteractive = isPanelExpanded || openProgress > 0.02f,
+                isPanelInteractive = isPanelExpanded,
                 widgetVisibilityAlpha = (1f - openProgress).coerceIn(0f, 1f),
                 isContextMenuOpen = desktopContextMenu != null,
                 onDesktopRowsMeasured = controller::setDesktopRows,
@@ -1630,20 +1675,18 @@ fun LauncherScreen(
                 onEmptyDesktopTap = {
                     if (uiState.general.tapDesktopToOpenHalf &&
                         enableHalfDetent &&
+                        !isPanelExpanded &&
                         dragSession == null &&
                         appContextMenu == null &&
                         desktopContextMenu == null &&
                         uiState.openGroupRef == null &&
-                        resizingWidgetId == null &&
-                        panelState.currentValue == PanelDetent.Closed &&
-                        panelState.targetValue == PanelDetent.Closed &&
-                        openProgress < 0.02f
+                        resizingWidgetId == null
                     ) {
-                        scope.launch { panelState.animateTo(PanelDetent.Half, panelSnapSpec) }
+                        animatePanelTo(PanelDetent.Half, tapPanelSnapSpec)
                     }
                 },
                 onEmptyDesktopLongPress = { rootPos ->
-                    if (dragSession == null && panelState.currentValue == PanelDetent.Closed) {
+                    if (dragSession == null && !isPanelExpanded && openProgress < 0.05f) {
                         desktopContextMenu = DesktopContextMenuState(anchorRoot = rootPos)
                     }
                 },
@@ -1763,7 +1806,7 @@ fun LauncherScreen(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {
-                                scope.launch { panelState.animateTo(PanelDetent.Closed, panelSnapSpec) }
+                                animatePanelTo(PanelDetent.Closed, tapPanelSnapSpec)
                             },
                         ),
                 )
@@ -1939,12 +1982,12 @@ fun LauncherScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = dragSession == null) {
-                        val next = when (panelState.currentValue) {
+                        val next = when (effectivePanelDetent) {
                             PanelDetent.Closed -> PanelDetent.Open
                             PanelDetent.Half -> PanelDetent.Open
                             PanelDetent.Open -> PanelDetent.Closed
                         }
-                        scope.launch { panelState.animateTo(next, panelSnapSpec) }
+                        animatePanelTo(next, tapPanelSnapSpec)
                     }
                     .padding(top = 10.dp, bottom = 6.dp)
                     .semantics { contentDescription = handleDescription },

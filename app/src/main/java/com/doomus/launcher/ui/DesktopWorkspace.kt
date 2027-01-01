@@ -132,6 +132,7 @@ fun DesktopWorkspace(
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnWidgetDragEnd by rememberUpdatedState(onWidgetDragEnd)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+    val currentIsPanelInteractive by rememberUpdatedState(isPanelInteractive)
     val currentOnEmptyDesktopTap by rememberUpdatedState(onEmptyDesktopTap)
     val currentOnEmptyDesktopLongPress by rememberUpdatedState(onEmptyDesktopLongPress)
 
@@ -145,10 +146,14 @@ fun DesktopWorkspace(
                         indication = null,
                         onClick = onDismissWidgetResize,
                     )
-                } else if (!isPanelInteractive && !isContextMenuOpen) {
+                } else if (!isContextMenuOpen) {
                     Modifier.pointerInput(Unit) {
                         detectTapGestures(
-                            onTap = { currentOnEmptyDesktopTap() },
+                            onTap = {
+                                if (!currentIsPanelInteractive) {
+                                    currentOnEmptyDesktopTap()
+                                }
+                            },
                         )
                     }
                 } else {
@@ -362,6 +367,7 @@ private fun DesktopGridPage(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val isDesktopDrag = dragSession?.isDesktopDrag == true
+    val currentIsPanelInteractive by rememberUpdatedState(isPanelInteractive)
     val currentOnEmptyTap by rememberUpdatedState(onEmptyDesktopTap)
     val currentOnEmptyLongPress by rememberUpdatedState(onEmptyDesktopLongPress)
     var pageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -370,13 +376,18 @@ private fun DesktopGridPage(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { pageCoords = it }
-            .pointerInput(resizingWidgetId, isPanelInteractive, isContextMenuOpen) {
-                if (resizingWidgetId != null || isPanelInteractive || isContextMenuOpen) {
+            .pointerInput(resizingWidgetId, isContextMenuOpen) {
+                if (resizingWidgetId != null || isContextMenuOpen) {
                     return@pointerInput
                 }
                 detectTapGestures(
-                    onTap = { currentOnEmptyTap() },
+                    onTap = {
+                        if (!currentIsPanelInteractive) {
+                            currentOnEmptyTap()
+                        }
+                    },
                     onLongPress = { localOffset ->
+                        if (currentIsPanelInteractive) return@detectTapGestures
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val coords = pageCoords
                         val rootPos = if (coords != null && coords.isAttached) {
