@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -689,12 +690,22 @@ fun LauncherScreen(
         val halfHeightPx = (with(density) { HALF_CONTENT_HEIGHT.toPx() } + navBarBottomPx)
             .coerceAtMost(maxHeightPx * 0.56f)
 
-        // Leave breathing space at the top when Open so the drawer stays comfortably reachable.
-        val openTopClearancePx = maxOf(
+        // Leave breathing space at the top when Open, but expand all the way to the status bar
+        // during Search mode so results have maximum room above the keyboard.
+        val defaultOpenOffsetPx = maxOf(
             statusBarTopPx + with(density) { OPEN_TOP_MIN_CLEARANCE.toPx() },
             maxHeightPx * OPEN_TOP_HEIGHT_FRACTION,
+        ).coerceAtMost((maxHeightPx - closedHeightPx).coerceAtLeast(0f))
+        val targetOpenOffsetPx = if (uiState.isSearchActive) {
+            statusBarTopPx
+        } else {
+            defaultOpenOffsetPx
+        }
+        val openOffsetPx by animateFloatAsState(
+            targetValue = targetOpenOffsetPx,
+            animationSpec = panelSnapSpec,
+            label = "openOffset",
         )
-        val openOffsetPx = openTopClearancePx.coerceAtMost((maxHeightPx - closedHeightPx).coerceAtLeast(0f))
         val closedOffsetPx = (maxHeightPx - closedHeightPx).coerceAtLeast(openOffsetPx)
         val halfOffsetPx = (maxHeightPx - halfHeightPx)
             .coerceIn(openOffsetPx, closedOffsetPx)
