@@ -28,6 +28,8 @@ import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +74,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doomus.launcher.R
 import com.doomus.launcher.data.IconCache
+import com.doomus.launcher.data.NotificationShadeHelper
 import com.doomus.launcher.model.CellBounds
 import com.doomus.launcher.model.ComponentKey
 import com.doomus.launcher.model.DesktopOperations
@@ -128,6 +132,7 @@ private const val OPEN_TOP_HEIGHT_FRACTION = 0.16f
 private val GROUP_EXIT_MARGIN = 24.dp
 private val EDGE_FLIP_THRESHOLD = 36.dp
 private const val EDGE_FLIP_DELAY_MS = 450L
+private val NOTIFICATION_PULL_DOWN_THRESHOLD = 48.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -195,6 +200,7 @@ fun LauncherScreen(
 
     val groupExitMarginPx = with(density) { GROUP_EXIT_MARGIN.toPx() }
     val edgeFlipThresholdPx = with(density) { EDGE_FLIP_THRESHOLD.toPx() }
+    val notificationPullDownPx = with(density) { NOTIFICATION_PULL_DOWN_THRESHOLD.toPx() }
 
     val isDesktopDrag = dragSession?.isDesktopDrag == true
     val pageCount = DesktopOperations.pageCount(
@@ -834,6 +840,12 @@ fun LauncherScreen(
         }
 
         // Layer 1: Multi-page Desktop workspace (behind the unified panel).
+        val canPullDownNotifications by rememberUpdatedState(
+            dragSession == null &&
+                uiState.openGroupRef == null &&
+                panelState.currentValue == PanelDetent.Closed &&
+                openProgress < 0.02f,
+        )
         DesktopWorkspace(
             pagerState = pagerState,
             pageCount = pageCount,
@@ -879,6 +891,26 @@ fun LauncherScreen(
                         Modifier
                     },
                 )
+                .pointerInput(notificationPullDownPx) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!canPullDownNotifications) return@awaitEachGesture
+                        val startPos = down.position
+                        var triggered = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if (!canPullDownNotifications) break
+                            val dx = change.position.x - startPos.x
+                            val dy = change.position.y - startPos.y
+                            if (!triggered && NotificationShadeHelper.isPullDownGesture(dx, dy, notificationPullDownPx)) {
+                                triggered = true
+                                NotificationShadeHelper.expand(context)
+                            }
+                        }
+                    }
+                }
                 .anchoredDraggable(
                     state = panelState,
                     orientation = Orientation.Vertical,
