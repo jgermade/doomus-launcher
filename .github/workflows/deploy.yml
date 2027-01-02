@@ -1,0 +1,175 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy (e.g. v0.1.6; leave empty for latest release)
+        required: false
+        type: string
+        default: ""
+      track:
+        description: Google Play track
+        required: true
+        default: internal
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      status:
+        description: Google Play release status (use draft if app is still a draft app)
+        required: true
+        default: completed
+        type: choice
+        options:
+          - completed
+          - draft
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag being deployed
+        required: true
+        type: string
+      ref:
+        description: Git ref/SHA to check out for changelogs
+        required: false
+        type: string
+        default: ""
+      version_name:
+        description: Version name (e.g. 0.1.6)
+        required: false
+        type: string
+        default: ""
+      version_code:
+        description: Version code (e.g. 7)
+        required: false
+        type: string
+        default: ""
+      artifact_name:
+        description: Build workflow artifact name (when invoked from release.yml)
+        required: false
+        type: string
+        default: ""
+      track:
+        description: Google Play track
+        required: false
+        type: string
+        default: internal
+      status:
+        description: Google Play release status
+        required: false
+        type: string
+        default: completed
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_play:
+    name: Google Play (${{ inputs.track || 'internal' }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify Google Play service account secret
+        env:
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_JSON" ]; then
+            echo "Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON secret" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || inputs.tag }}
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_STATUS: ${{ inputs.status }}
+        run: |
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --json tagName --jq '.tagName')
+          fi
+
+          VERSION_NAME="$INPUT_VERSION_NAME"
+          VERSION_CODE="$INPUT_VERSION_CODE"
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            read -r PARSED_CODE PARSED_NAME < <(python3 - <<'PY'
+          import pathlib, re
+          text = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          vc = re.search(r"versionCode\s*=\s*(\d+)", text).group(1)
+          vn = re.search(r'versionName\s*=\s*"([^"]+)"', text).group(1)
+          print(vc, vn)
+          PY
+            )
+            VERSION_CODE="${VERSION_CODE:-$PARSED_CODE}"
+            VERSION_NAME="${VERSION_NAME:-$PARSED_NAME}"
+          fi
+
+          TRACK="${INPUT_TRACK:-internal}"
+          STATUS="${INPUT_STATUS:-completed}"
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "track=$TRACK" >> "$GITHUB_OUTPUT"
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artifact from workflow
+        if: ${{ inputs.artifact_name != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: dist
+
+      - name: Download AAB from GitHub Release
+        if: ${{ inputs.artifact_name == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p dist
+          gh release download "$TAG" --pattern "*.aab" --dir dist
+
+      - name: Prepare Google Play release notes
+        env:
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p play-whatsnew
+          CHANGELOG="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
+          if [ -f "$CHANGELOG" ]; then
+            cp "$CHANGELOG" play-whatsnew/whatsnew-en-US
+          else
+            printf 'Release %s of Doomus Launcher.\n' "$TAG" > play-whatsnew/whatsnew-en-US
+          fi
+
+      - name: Check optional R8 mapping file
+        id: mapping
+        run: |
+          if [ -f dist/mapping.txt ]; then
+            echo "file=dist/mapping.txt" >> "$GITHUB_OUTPUT"
+          else
+            echo "file=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload AAB to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.doomus.launcher
+          releaseFiles: dist/*.aab
+          mappingFile: ${{ steps.mapping.outputs.file }}
+          track: ${{ steps.meta.outputs.track }}
+          status: ${{ steps.meta.outputs.status }}
+          releaseName: ${{ steps.meta.outputs.version_name }} (${{ steps.meta.outputs.version_code }})
+          whatsNewDirectory: play-whatsnew
