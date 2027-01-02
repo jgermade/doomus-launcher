@@ -1,5 +1,6 @@
 package com.doomus.launcher.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,11 +22,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,11 +49,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -118,9 +125,21 @@ fun GroupOverlay(
     val nameFieldState = rememberTextFieldState(initialText = group.name)
 
     val localCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
+    val gridState = rememberLazyGridState()
     var gridBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
+    val showTrailingDropSlot = editable &&
+        !hiddenForDetach &&
+        dragSession != null &&
+        dragSession.item is Item.App &&
+        dragSession.origin !is DragOrigin.Group
+
+    LaunchedEffect(showTrailingDropSlot, group.id) {
+        if (showTrailingDropSlot) {
+            gridState.animateScrollToItem(group.apps.size)
+        }
+    }
 
     LaunchedEffect(group.id, editable) {
         if (!editable) return@LaunchedEffect
@@ -248,6 +267,7 @@ fun GroupOverlay(
                 // the group card (or across grid recompositions) never cancels the pointer stream.
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
+                    state = gridState,
                     userScrollEnabled = dragSession == null,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -331,7 +351,11 @@ fun GroupOverlay(
                                 }
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (isDropTarget) Color(0x3358A6FF) else Color.Transparent,
+                                    if (isDropTarget) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                    } else {
+                                        Color.Transparent
+                                    },
                                 )
                                 .graphicsLayer { alpha = if (isDraggedFromHere) 0.25f else 1f }
                                 .clickable(
@@ -373,6 +397,77 @@ fun GroupOverlay(
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                             )
+                        }
+                    }
+
+                    if (showTrailingDropSlot) {
+                        item(key = "trailing_drop_slot") {
+                            val isTrailingActive = dragSession?.groupDropIndex == null ||
+                                dragSession.groupDropIndex == group.apps.size
+                            val accentColor = MaterialTheme.colorScheme.primary
+                            val slotColor = if (isTrailingActive) {
+                                accentColor
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isTrailingActive) {
+                                            accentColor.copy(alpha = 0.16f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    )
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(iconSize),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val strokePx = 1.6.dp.toPx()
+                                        val cornerPx = 14.dp.toPx()
+                                        drawRoundRect(
+                                            color = slotColor,
+                                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                            style = Stroke(
+                                                width = strokePx,
+                                                pathEffect = PathEffect.dashPathEffect(
+                                                    floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
+                                                ),
+                                            ),
+                                        )
+                                        val arm = size.minDimension * 0.20f
+                                        val cx = size.width / 2f
+                                        val cy = size.height / 2f
+                                        val plusStroke = 2.dp.toPx()
+                                        drawLine(
+                                            color = slotColor,
+                                            start = Offset(cx - arm, cy),
+                                            end = Offset(cx + arm, cy),
+                                            strokeWidth = plusStroke,
+                                            cap = StrokeCap.Round,
+                                        )
+                                        drawLine(
+                                            color = slotColor,
+                                            start = Offset(cx, cy - arm),
+                                            end = Offset(cx, cy + arm),
+                                            strokeWidth = plusStroke,
+                                            cap = StrokeCap.Round,
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = " ",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
