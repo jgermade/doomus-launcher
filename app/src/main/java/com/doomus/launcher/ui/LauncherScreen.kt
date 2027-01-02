@@ -2752,6 +2752,12 @@ fun LauncherScreen(
         // Layer 4: Open group overlay anchored directly over the tapped/hovered group icon.
         val openGroup = uiState.openGroup
         if (openGroup != null) {
+            val isOpenGroupInDock = uiState.openGroupRef is OpenGroupRef.PanelGroup &&
+                uiState.pinnedSlots
+                    .take(panelColumns)
+                    .any { it is Item.Group && it.id == openGroup.id }
+            val showOpenGroupName = !appearance.largeGroupsWithoutLabels &&
+                !(appearance.largeDockWithoutLabels && isOpenGroupInDock)
             GroupOverlay(
                 group = openGroup,
                 appsByKey = uiState.appsByKey,
@@ -2760,6 +2766,7 @@ fun LauncherScreen(
                 dragSession = dragSession,
                 anchorCenterRoot = openGroupAnchorRoot,
                 editable = uiState.isOpenGroupEditable,
+                showGroupName = showOpenGroupName,
                 iconSize = iconSizeDp,
                 labelSize = labelSizeSp,
                 notificationCounts = uiState.notificationCounts,

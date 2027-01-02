@@ -100,6 +100,7 @@ fun GroupOverlay(
     dragSession: DragSession?,
     anchorCenterRoot: Offset? = null,
     editable: Boolean = true,
+    showGroupName: Boolean = true,
     iconSize: Dp = 50.dp,
     labelSize: TextUnit = 11.sp,
     notificationCounts: Map<PackageUserKey, Int> = emptyMap(),
@@ -198,8 +199,8 @@ fun GroupOverlay(
         }
     }
 
-    LaunchedEffect(group.id, editable) {
-        if (!editable) return@LaunchedEffect
+    LaunchedEffect(group.id, editable, showGroupName) {
+        if (!editable || !showGroupName) return@LaunchedEffect
         snapshotFlow { nameFieldState.text.toString() }.collect { text ->
             currentOnRenameGroup(text)
         }
@@ -217,7 +218,7 @@ fun GroupOverlay(
                 indication = null,
                 onClick = {
                     if (currentDragSession == null) {
-                        if (currentEditable) {
+                        if (currentEditable && showGroupName) {
                             currentOnRenameGroup(nameFieldState.text.toString())
                         }
                         onDismiss()
@@ -272,51 +273,53 @@ fun GroupOverlay(
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (editable) {
-                BasicTextField(
-                    state = nameFieldState,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = MaterialTheme.typography.titleMedium.copy(
+            if (showGroupName) {
+                if (editable) {
+                    BasicTextField(
+                        state = nameFieldState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        onKeyboardAction = {
+                            currentOnRenameGroup(nameFieldState.text.toString())
+                            focusManager.clearFocus()
+                        },
+                        decorator = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (nameFieldState.text.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.group_name_placeholder),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White.copy(alpha = 0.45f),
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                } else if (group.name.isNotBlank()) {
+                    Text(
+                        text = group.name,
+                        style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         textAlign = TextAlign.Center,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    onKeyboardAction = {
-                        currentOnRenameGroup(nameFieldState.text.toString())
-                        focusManager.clearFocus()
-                    },
-                    decorator = { innerTextField ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (nameFieldState.text.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.group_name_placeholder),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White.copy(alpha = 0.45f),
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-            } else if (group.name.isNotBlank()) {
-                Text(
-                    text = group.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
             }
 
             // Rounded folder box containing strictly the group's icons (synchronous non-lazy grid
