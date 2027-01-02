@@ -161,8 +161,8 @@ private val GROUP_EXIT_MARGIN = 4.dp
 private val PANEL_AUTOSCROLL_EDGE = 64.dp
 private val PANEL_AUTOSCROLL_MAX_SPEED = 780.dp
 private val CONTEXT_MENU_DRAG_PROMOTE_SLOP = 24.dp
-private val EDGE_FLIP_THRESHOLD = 36.dp
-private const val EDGE_FLIP_DELAY_MS = 450L
+private val EDGE_FLIP_THRESHOLD = 56.dp
+private const val EDGE_FLIP_DELAY_MS = 380L
 private val NOTIFICATION_PULL_DOWN_THRESHOLD = 48.dp
 
 private fun itemStableKey(item: Item): String = when (item) {
@@ -463,51 +463,68 @@ fun LauncherScreen(
         }
     }
 
+    val currentPageCount by rememberUpdatedState(pageCount)
+    val currentDesktopItems by rememberUpdatedState(uiState.desktopItems)
+    val currentDesktopGrid by rememberUpdatedState(uiState.desktopGrid)
+
     // Auto-flip desktop pages when holding a dragged item near the left/right screen edges.
-    LaunchedEffect(dragSession?.edgeFlipDirection, pagerState.currentPage, pageCount) {
-        val session = dragSession ?: return@LaunchedEffect
-        val edge = session.edgeFlipDirection ?: return@LaunchedEffect
-        if (!session.isDesktopDrag) return@LaunchedEffect
+    // Intentionally NOT keyed on pagerState.currentPage or pageCount so crossing the 50% scroll
+    // threshold never cancels animateScrollToPage mid-flight.
+    LaunchedEffect(dragSession?.edgeFlipDirection, dragSession?.isDesktopDrag) {
+        val edge = dragSession?.edgeFlipDirection ?: return@LaunchedEffect
+        if (dragSession?.isDesktopDrag != true) return@LaunchedEffect
 
-        val targetPage = when (edge) {
-            DragEdge.Left -> pagerState.currentPage - 1
-            DragEdge.Right -> pagerState.currentPage + 1
-        }
-        if (targetPage !in 0 until pageCount) return@LaunchedEffect
+        while (true) {
+            delay(EDGE_FLIP_DELAY_MS)
+            val latest = dragSession ?: return@LaunchedEffect
+            if (!latest.isDesktopDrag || latest.edgeFlipDirection != edge) return@LaunchedEffect
 
-        delay(EDGE_FLIP_DELAY_MS)
-        val latest = dragSession ?: return@LaunchedEffect
-        if (latest.edgeFlipDirection != edge) return@LaunchedEffect
+            val targetPage = when (edge) {
+                DragEdge.Left -> pagerState.currentPage - 1
+                DragEdge.Right -> pagerState.currentPage + 1
+            }
+            if (targetPage !in 0 until currentPageCount) return@LaunchedEffect
 
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        pagerState.animateScrollToPage(targetPage)
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            pagerState.animateScrollToPage(targetPage)
 
-        val afterFlip = dragSession ?: return@LaunchedEffect
-        val desired = DesktopOperations.pixelToPlacement(
-            gridLeft = desktopGridBounds.left,
-            gridTop = desktopGridBounds.top,
-            gridRight = desktopGridBounds.right,
-            gridBottom = desktopGridBounds.bottom,
-            x = afterFlip.pointerRoot.x,
-            y = afterFlip.pointerRoot.y,
-            page = targetPage,
-            widthCells = afterFlip.widthCells,
-            heightCells = afterFlip.heightCells,
-            grid = uiState.desktopGrid,
-        )
-        val excludeIdx = (afterFlip.origin as? DragOrigin.Desktop)?.desktopIndex
-        val resolved = desired?.let {
-            DesktopOperations.findNearestAvailablePlacement(
-                items = uiState.desktopItems,
-                desired = it,
-                grid = uiState.desktopGrid,
-                excludeIndex = excludeIdx,
+            val afterFlip = dragSession ?: return@LaunchedEffect
+            if (!afterFlip.isDesktopDrag) return@LaunchedEffect
+            val desired = DesktopOperations.pixelToPlacement(
+                gridLeft = desktopGridBounds.left,
+                gridTop = desktopGridBounds.top,
+                gridRight = desktopGridBounds.right,
+                gridBottom = desktopGridBounds.bottom,
+                x = afterFlip.pointerRoot.x,
+                y = afterFlip.pointerRoot.y,
+                page = targetPage,
+                widthCells = afterFlip.widthCells,
+                heightCells = afterFlip.heightCells,
+                grid = currentDesktopGrid,
             )
+            val excludeIdx = (afterFlip.origin as? DragOrigin.Desktop)?.desktopIndex
+            val resolved = desired?.let {
+                DesktopOperations.findNearestAvailablePlacement(
+                    items = currentDesktopItems,
+                    desired = it,
+                    grid = currentDesktopGrid,
+                    excludeIndex = excludeIdx,
+                )
+            }
+            val nextEdge = when {
+                screenWidthPx <= 0f -> null
+                afterFlip.pointerRoot.x < edgeFlipThresholdPx && targetPage > 0 -> DragEdge.Left
+                afterFlip.pointerRoot.x > screenWidthPx - edgeFlipThresholdPx &&
+                    targetPage < currentPageCount - 1 -> DragEdge.Right
+                else -> null
+            }
+            dragSession = afterFlip.copy(
+                desktopPreviewPlacement = resolved,
+                desktopPageFull = desired != null && resolved == null,
+                edgeFlipDirection = nextEdge,
+            )
+            if (nextEdge != edge) return@LaunchedEffect
         }
-        dragSession = afterFlip.copy(
-            desktopPreviewPlacement = resolved,
-            desktopPageFull = desired != null && resolved == null,
-        )
     }
 
     // Scroll cleanly to a target desktop page once it exists (e.g. after tapping a widget that overflows).
@@ -710,12 +727,18 @@ fun LauncherScreen(
         return resolved to (resolved == null)
     }
 
-    fun resolveEdgeDirection(x: Float): DragEdge? = when {
-        screenWidthPx <= 0f -> null
-        x < edgeFlipThresholdPx && pagerState.currentPage > 0 -> DragEdge.Left
-        x > screenWidthPx - edgeFlipThresholdPx && pagerState.currentPage < pageCount - 1 ->
-            DragEdge.Right
-        else -> null
+    fun resolveEdgeDirection(x: Float): DragEdge? {
+        if (screenWidthPx <= 0f) return null
+        val dragPageCount = DesktopOperations.pageCount(
+            items = uiState.desktopItems,
+            includeTrailingPage = true,
+        )
+        return when {
+            x < edgeFlipThresholdPx && pagerState.currentPage > 0 -> DragEdge.Left
+            x > screenWidthPx - edgeFlipThresholdPx && pagerState.currentPage < dragPageCount - 1 ->
+                DragEdge.Right
+            else -> null
+        }
     }
 
     fun resolvePanelTarget(

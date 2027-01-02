@@ -3,6 +3,9 @@ package com.doomus.launcher.ui
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -15,7 +18,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +55,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -181,69 +187,132 @@ fun DesktopWorkspace(
                 }
                 val effectiveRows = desktopGrid.rows
                 val gridHeight = rowHeight * effectiveRows
+                val density = LocalDensity.current
+                val dragPageHorizontalPeek by animateDpAsState(
+                    targetValue = if (isDesktopDrag) 26.dp else 0.dp,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "desktopDragHorizontalPeek",
+                )
+                val dragPageVerticalInset by animateDpAsState(
+                    targetValue = if (isDesktopDrag) 14.dp else 0.dp,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "desktopDragVerticalInset",
+                )
+                val dragPageHorizontalPeekPx = with(density) { dragPageHorizontalPeek.toPx() }
+                val dragPageVerticalInsetPx = with(density) { dragPageVerticalInset.toPx() }
+                var rawPagerBounds by remember { mutableStateOf(Rect.Zero) }
+                SideEffect {
+                    if (rawPagerBounds != Rect.Zero) {
+                        onGridBoundsChanged(
+                            Rect(
+                                left = rawPagerBounds.left + dragPageHorizontalPeekPx,
+                                top = rawPagerBounds.top + dragPageVerticalInsetPx,
+                                right = (rawPagerBounds.right - dragPageHorizontalPeekPx).coerceAtLeast(
+                                    rawPagerBounds.left + dragPageHorizontalPeekPx + 1f,
+                                ),
+                                bottom = (rawPagerBounds.bottom - dragPageVerticalInsetPx).coerceAtLeast(
+                                    rawPagerBounds.top + dragPageVerticalInsetPx + 1f,
+                                ),
+                            ),
+                        )
+                    }
+                }
 
                 // Multi-page cell-based desktop pager sized to exact whole drawer-sized rows so
                 // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
-                HorizontalPager(
-                    state = pagerState,
-                    userScrollEnabled = dragSession == null &&
-                        !isPanelInteractive &&
-                        resizingWidgetId == null &&
-                        !isContextMenuOpen,
-                    beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
+                // During desktop drags, pages zoom slightly inward so adjacent/new desktop pages
+                // peek cleanly on the screen edges.
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(gridHeight)
-                        .onGloballyPositioned { coords ->
-                            onGridBoundsChanged(coords.boundsInRoot())
-                        },
-                ) { pageIndex ->
-                    DesktopGridPage(
-                        pageIndex = pageIndex,
-                        desktopItems = desktopItems,
-                        desktopGrid = desktopGrid,
-                        cellHeight = rowHeight,
-                        desktopCellSpacing = DESKTOP_CELL_SPACING,
-                        iconSize = iconSize,
-                        labelSize = labelSize,
-                        appsByKey = appsByKey,
-                        notificationCounts = notificationCounts,
-                        showNotificationDots = showNotificationDots,
-                        iconCache = iconCache,
-                        cacheVersion = cacheVersion,
-                        widgetHostController = widgetHostController,
-                        resizingWidgetId = resizingWidgetId,
-                        dragSession = dragSession,
-                        isPanelInteractive = isPanelInteractive,
-                        widgetVisibilityAlpha = widgetVisibilityAlpha,
-                        isContextMenuOpen = isContextMenuOpen,
-                        previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
-                            it.page == pageIndex
-                        },
-                        pageFull = dragSession?.desktopPageFull == true &&
-                            pagerState.currentPage == pageIndex,
-                        onAppClick = onAppClick,
-                        onGroupClick = onGroupClick,
-                        onStartDesktopDrag = { idx, item, w, h, pos ->
-                            currentOnStartDesktopDrag(idx, item, w, h, pos)
-                        },
-                        onStartDesktopWidgetDrag = { idx, widgetId, label, w, h, pos ->
-                            currentOnStartDesktopWidgetDrag(idx, widgetId, label, w, h, pos)
-                        },
-                        onDragMove = { currentOnDragMove(it) },
-                        onDragMoveAbsolute = { currentOnDragMoveAbsolute(it) },
-                        onDragEnd = { currentOnDragEnd() },
-                        onWidgetDragEnd = { widgetId, moved ->
-                            currentOnWidgetDragEnd(widgetId, moved)
-                        },
-                        onDragCancel = { currentOnDragCancel() },
-                        onResizeWidget = onResizeWidget,
-                        onConfigureWidget = onConfigureWidget,
-                        onRemoveWidget = onRemoveWidget,
-                        onDismissWidgetResize = onDismissWidgetResize,
-                        onEmptyDesktopTap = { currentOnEmptyDesktopTap() },
-                        onEmptyDesktopLongPress = { currentOnEmptyDesktopLongPress(it) },
-                    )
+                        .height(gridHeight),
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        contentPadding = PaddingValues(horizontal = dragPageHorizontalPeek),
+                        pageSpacing = 12.dp,
+                        userScrollEnabled = dragSession == null &&
+                            !isPanelInteractive &&
+                            resizingWidgetId == null &&
+                            !isContextMenuOpen,
+                        beyondViewportPageCount = if (isDesktopDrag) pageCount.coerceAtLeast(1) else 1,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { coords ->
+                                rawPagerBounds = coords.boundsInRoot()
+                            },
+                    ) { pageIndex ->
+                        val isTrailingEmptyPage = isDesktopDrag &&
+                            pageIndex == pageCount - 1 &&
+                            desktopItems.none { it.placement.page == pageIndex }
+                        val pageCellHeight = ((gridHeight - dragPageVerticalInset * 2) / effectiveRows)
+                            .coerceAtLeast(48.dp)
+                        DesktopGridPage(
+                            pageIndex = pageIndex,
+                            desktopItems = desktopItems,
+                            desktopGrid = desktopGrid,
+                            cellHeight = pageCellHeight,
+                            desktopCellSpacing = DESKTOP_CELL_SPACING,
+                            iconSize = iconSize,
+                            labelSize = labelSize,
+                            appsByKey = appsByKey,
+                            notificationCounts = notificationCounts,
+                            showNotificationDots = showNotificationDots,
+                            iconCache = iconCache,
+                            cacheVersion = cacheVersion,
+                            widgetHostController = widgetHostController,
+                            resizingWidgetId = resizingWidgetId,
+                            dragSession = dragSession,
+                            isPanelInteractive = isPanelInteractive,
+                            widgetVisibilityAlpha = widgetVisibilityAlpha,
+                            isContextMenuOpen = isContextMenuOpen,
+                            isTrailingEmptyPage = isTrailingEmptyPage,
+                            verticalInset = dragPageVerticalInset,
+                            previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
+                                it.page == pageIndex
+                            },
+                            pageFull = dragSession?.desktopPageFull == true &&
+                                pagerState.currentPage == pageIndex,
+                            onAppClick = onAppClick,
+                            onGroupClick = onGroupClick,
+                            onStartDesktopDrag = { idx, item, w, h, pos ->
+                                currentOnStartDesktopDrag(idx, item, w, h, pos)
+                            },
+                            onStartDesktopWidgetDrag = { idx, widgetId, label, w, h, pos ->
+                                currentOnStartDesktopWidgetDrag(idx, widgetId, label, w, h, pos)
+                            },
+                            onDragMove = { currentOnDragMove(it) },
+                            onDragMoveAbsolute = { currentOnDragMoveAbsolute(it) },
+                            onDragEnd = { currentOnDragEnd() },
+                            onWidgetDragEnd = { widgetId, moved ->
+                                currentOnWidgetDragEnd(widgetId, moved)
+                            },
+                            onDragCancel = { currentOnDragCancel() },
+                            onResizeWidget = onResizeWidget,
+                            onConfigureWidget = onConfigureWidget,
+                            onRemoveWidget = onRemoveWidget,
+                            onDismissWidgetResize = onDismissWidgetResize,
+                            onEmptyDesktopTap = { currentOnEmptyDesktopTap() },
+                            onEmptyDesktopLongPress = { currentOnEmptyDesktopLongPress(it) },
+                        )
+                    }
+
+                    // Subtle glowing edge bar when holding a dragged item in the page-flip zone.
+                    val edgeFlip = dragSession?.edgeFlipDirection
+                    if (isDesktopDrag && edgeFlip != null) {
+                        val edgeColor = MaterialTheme.colorScheme.primary
+                        Box(
+                            modifier = Modifier
+                                .align(
+                                    if (edgeFlip == DragEdge.Left) Alignment.CenterStart else Alignment.CenterEnd,
+                                )
+                                .padding(vertical = 32.dp)
+                                .width(6.dp)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(edgeColor.copy(alpha = 0.78f)),
+                        )
+                    }
                 }
             }
 
@@ -339,6 +408,8 @@ private fun DesktopGridPage(
     isPanelInteractive: Boolean,
     widgetVisibilityAlpha: Float,
     isContextMenuOpen: Boolean,
+    isTrailingEmptyPage: Boolean,
+    verticalInset: Dp,
     previewPlacement: Placement?,
     pageFull: Boolean,
     onAppClick: (ComponentKey) -> Unit,
@@ -375,6 +446,7 @@ private fun DesktopGridPage(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
+            .padding(vertical = verticalInset)
             .onGloballyPositioned { pageCoords = it }
             .pointerInput(resizingWidgetId, isContextMenuOpen) {
                 if (resizingWidgetId != null || isContextMenuOpen) {
@@ -400,12 +472,28 @@ private fun DesktopGridPage(
                 )
             }
             .then(
-                if (pageFull) {
-                    Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .border(2.dp, Color(0x99FF5252), RoundedCornerShape(20.dp))
-                } else {
-                    Modifier
+                when {
+                    pageFull -> Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0x28000000))
+                        .border(2.dp, Color(0x99FF5252), RoundedCornerShape(22.dp))
+
+                    isDesktopDrag -> Modifier
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            if (isTrailingEmptyPage) Color(0x22000000) else Color(0x1C000000),
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isTrailingEmptyPage) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            } else {
+                                Color(0x38FFFFFF)
+                            },
+                            shape = RoundedCornerShape(22.dp),
+                        )
+
+                    else -> Modifier
                 },
             ),
     ) {
@@ -534,9 +622,14 @@ private fun DesktopGridPage(
                                                 rootPos,
                                             )
                                         },
-                                        onDrag = { change, dragAmount ->
+                                        onDrag = { change, _ ->
                                             change.consume()
-                                            onDragMove(dragAmount)
+                                            onDragMoveAbsolute(
+                                                Offset(
+                                                    x = itemBounds.left + change.position.x,
+                                                    y = itemBounds.top + change.position.y,
+                                                ),
+                                            )
                                         },
                                         onDragEnd = { onDragEnd() },
                                         onDragCancel = { onDragCancel() },
