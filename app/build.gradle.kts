@@ -39,6 +39,10 @@ android {
         versionName = "0.1.8"
     }
 
+    androidResources {
+        localeFilters += listOf("en", "es")
+    }
+
     // Omit AGP encrypted dependency metadata blob for F-Droid & reproducible builds.
     dependenciesInfo {
         includeInApk = false

@@ -130,7 +130,8 @@ fun DesktopWorkspace(
     modifier: Modifier = Modifier,
 ) {
     val isDesktopDrag = dragSession?.isDesktopDrag == true
-    val showRemoveZone = dragSession?.origin is DragOrigin.Desktop
+    val isRemoveAction = dragSession?.origin is DragOrigin.Desktop
+    val showRemoveZone = isDesktopDrag
     val removeZoneHovered = dragSession?.hoveringRemoveZone == true
 
     val currentOnStartDesktopDrag by rememberUpdatedState(onStartDesktopDrag)
@@ -355,8 +356,8 @@ fun DesktopWorkspace(
             }
         }
 
-        // Floating "Remove from Desktop" pill overlaid at top only while dragging a desktop item,
-        // so it never steals permanent vertical space from row 0.
+        // Top action pill overlaid above the zoomed desktop during any desktop drag:
+        // "Remove from Desktop" for existing desktop items, "Cancel" when dragging from the drawer/widget picker.
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -369,11 +370,21 @@ fun DesktopWorkspace(
                 exit = fadeOut(),
             ) {
                 val bgColor by animateColorAsState(
-                    targetValue = if (removeZoneHovered) Color(0xE6D93B4E) else Color(0xCC2C1A20),
+                    targetValue = when {
+                        isRemoveAction && removeZoneHovered -> Color(0xE6D93B4E)
+                        isRemoveAction -> Color(0xCC2C1A20)
+                        removeZoneHovered -> Color(0xE64B5563)
+                        else -> Color(0xCC1E2430)
+                    },
                     label = "removeZoneBg",
                 )
                 val borderColor by animateColorAsState(
-                    targetValue = if (removeZoneHovered) Color(0xFFFF8A98) else Color(0x66FF6B7A),
+                    targetValue = when {
+                        isRemoveAction && removeZoneHovered -> Color(0xFFFF8A98)
+                        isRemoveAction -> Color(0x66FF6B7A)
+                        removeZoneHovered -> Color(0xE6CBD5E1)
+                        else -> Color(0x55FFFFFF)
+                    },
                     label = "removeZoneBorder",
                 )
                 Box(
@@ -388,7 +399,13 @@ fun DesktopWorkspace(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = stringResource(R.string.desktop_remove_zone),
+                        text = stringResource(
+                            if (isRemoveAction) {
+                                R.string.desktop_remove_zone
+                            } else {
+                                R.string.desktop_cancel_zone
+                            },
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,

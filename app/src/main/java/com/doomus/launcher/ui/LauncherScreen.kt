@@ -932,9 +932,7 @@ fun LauncherScreen(
                 return
             }
 
-            val isExistingDesktop = current.origin is DragOrigin.Desktop
-            val overRemove = isExistingDesktop &&
-                removeZoneBounds != Rect.Zero &&
+            val overRemove = removeZoneBounds != Rect.Zero &&
                 removeZoneBounds.contains(nextPos)
             val excludeIdx = (current.origin as? DragOrigin.Desktop)?.desktopIndex
             val (preview, full) = if (overRemove) {
@@ -1153,7 +1151,7 @@ fun LauncherScreen(
 
                     else -> {
                         val placement = session.desktopPreviewPlacement
-                        if (placement != null) {
+                        if (!session.hoveringRemoveZone && placement != null) {
                             controller.addDesktopShortcut(session.item, placement)
                         }
                     }
@@ -1165,7 +1163,7 @@ fun LauncherScreen(
 
             is DragOrigin.WidgetPickerToDesktop -> {
                 val placement = session.desktopPreviewPlacement
-                if (placement != null) {
+                if (!session.hoveringRemoveZone && placement != null) {
                     onRequestAddWidget(origin.providerInfo, placement, ::showWidgetErrorSnackbar)
                 }
             }

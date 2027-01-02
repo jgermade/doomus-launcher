@@ -123,6 +123,7 @@
     <string name="drag_handle_description">Drag panel handle</string>
     <string name="desktop_drop_zone">Move to Desktop</string>
     <string name="desktop_remove_zone">Remove from Desktop</string>
+    <string name="desktop_cancel_zone">Cancel</string>
     <string name="desktop_widget_placeholder">Widget #%1$d</string>
     <string name="divider_drag_description">Drag divider to resize pinned rows</string>
     <string name="pinned_rows_label">%1$d rows</string>
