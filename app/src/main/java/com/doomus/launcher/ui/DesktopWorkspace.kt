@@ -101,6 +101,7 @@ fun DesktopWorkspace(
     isPanelInteractive: Boolean,
     widgetVisibilityAlpha: Float = 1f,
     isContextMenuOpen: Boolean = false,
+    hiddenDesktopGroupIndex: Int? = null,
     onDesktopRowsMeasured: (Int) -> Unit,
     onGridBoundsChanged: (Rect) -> Unit,
     onRemoveZoneBoundsChanged: (Rect) -> Unit,
@@ -274,6 +275,7 @@ fun DesktopWorkspace(
                             isPanelInteractive = isPanelInteractive,
                             widgetVisibilityAlpha = widgetVisibilityAlpha,
                             isContextMenuOpen = isContextMenuOpen,
+                            hiddenDesktopGroupIndex = hiddenDesktopGroupIndex,
                             isTrailingEmptyPage = isTrailingEmptyPage,
                             topInset = dragPageTopInset,
                             bottomInset = dragPageBottomInset,
@@ -418,6 +420,7 @@ private fun DesktopGridPage(
     isPanelInteractive: Boolean,
     widgetVisibilityAlpha: Float,
     isContextMenuOpen: Boolean,
+    hiddenDesktopGroupIndex: Int?,
     isTrailingEmptyPage: Boolean,
     topInset: Dp,
     bottomInset: Dp,
@@ -566,8 +569,15 @@ private fun DesktopGridPage(
                 desktopCellSpacing * (placement.width - 1)
             val itemHeight = cellHeight * placement.height
 
+            val isHiddenForOpenGroup = desktopItem is DesktopItem.Shortcut &&
+                desktopItem.item is Item.Group &&
+                hiddenDesktopGroupIndex == globalIndex
             val boxAlpha = when (desktopItem) {
-                is DesktopItem.Shortcut -> if (isBeingDragged) 0.25f else 1f
+                is DesktopItem.Shortcut -> when {
+                    isHiddenForOpenGroup -> 0f
+                    isBeingDragged -> 0.25f
+                    else -> 1f
+                }
                 is DesktopItem.Widget -> 1f
             }
 

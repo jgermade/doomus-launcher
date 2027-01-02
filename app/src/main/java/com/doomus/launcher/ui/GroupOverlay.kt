@@ -102,6 +102,7 @@ fun GroupOverlay(
     cacheVersion: Long,
     dragSession: DragSession?,
     anchorCenterRoot: Offset? = null,
+    anchorIconSize: Dp = 52.dp,
     editable: Boolean = true,
     showGroupName: Boolean = true,
     iconSize: Dp = 50.dp,
@@ -276,11 +277,11 @@ fun GroupOverlay(
             marginPx = marginPx,
         )
 
-        val iconSizePx = with(density) { iconSize.toPx() }
+        val iconSizePx = with(density) { anchorIconSize.toPx() }
         val startScale = if (cardSize.width > 0) {
-            (iconSizePx / cardSize.width.toFloat()).coerceIn(0.20f, 0.45f)
+            (iconSizePx / cardSize.width.toFloat()).coerceIn(0.16f, 0.55f)
         } else {
-            0.25f
+            0.22f
         }
         val startTx = if (anchorCenterRoot != null && cardSize.width > 0) {
             anchorCenterRoot.x - (popupOffset.x + cardSize.width / 2f)
@@ -300,8 +301,7 @@ fun GroupOverlay(
                 .onSizeChanged { cardSize = it }
                 .graphicsLayer {
                     val t = openAnim.value
-                    val clamped = t.coerceIn(0f, 1f)
-                    alpha = if (cardSize == IntSize.Zero) 0f else (clamped * 2.4f).coerceIn(0f, 1f)
+                    alpha = if (cardSize == IntSize.Zero) 0f else 1f
                     val scale = startScale + (1f - startScale) * t
                     scaleX = scale
                     scaleY = scale

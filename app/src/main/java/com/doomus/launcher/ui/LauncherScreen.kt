@@ -1754,6 +1754,8 @@ fun LauncherScreen(
                 isPanelInteractive = isPanelExpanded,
                 widgetVisibilityAlpha = (1f - openProgress).coerceIn(0f, 1f),
                 isContextMenuOpen = desktopContextMenu != null,
+                hiddenDesktopGroupIndex = (uiState.openGroupRef as? OpenGroupRef.DesktopGroup)?.desktopIndex
+                    ?.takeIf { dragSession?.hideOriginGroupVisual != true },
                 onDesktopRowsMeasured = controller::setDesktopRows,
                 onGridBoundsChanged = { desktopGridBounds = it },
                 onRemoveZoneBoundsChanged = { removeZoneBounds = it },
@@ -2588,6 +2590,9 @@ fun LauncherScreen(
                                     else -> false
                                 }
 
+                                val isOpenGroupOrigin = slotItem is Item.Group &&
+                                    uiState.openGroupId == slotItem.id &&
+                                    dragSession?.hideOriginGroupVisual != true
                                 PanelItemTile(
                                     item = slotItem,
                                     appsByKey = uiState.appsByKey,
@@ -2602,7 +2607,7 @@ fun LauncherScreen(
                                     iconSize = tileIconSize,
                                     labelSize = labelSizeSp,
                                     modifier = Modifier
-                                        .alpha(slotAlpha)
+                                        .alpha(if (isOpenGroupOrigin) 0f else slotAlpha)
                                         .onGloballyPositioned { coords ->
                                             val rect = coords.boundsInRoot()
                                             pinnedCellBounds[slotIndex] = CellBounds(
@@ -2696,6 +2701,9 @@ fun LauncherScreen(
                                     onDispose { drawerCellBounds.remove(drawerIndex) }
                                 }
 
+                                val isOpenGroupOrigin = item is Item.Group &&
+                                    uiState.openGroupId == item.id &&
+                                    dragSession?.hideOriginGroupVisual != true
                                 PanelItemTile(
                                     item = item,
                                     appsByKey = uiState.appsByKey,
@@ -2710,7 +2718,7 @@ fun LauncherScreen(
                                     iconSize = iconSizeDp,
                                     labelSize = labelSizeSp,
                                     modifier = Modifier
-                                        .alpha(alphabeticalDrawerAlpha)
+                                        .alpha(if (isOpenGroupOrigin) 0f else alphabeticalDrawerAlpha)
                                         .onGloballyPositioned { coords ->
                                             val rect = coords.boundsInRoot()
                                             drawerCellBounds[drawerIndex] = CellBounds(
@@ -2758,6 +2766,11 @@ fun LauncherScreen(
                     .any { it is Item.Group && it.id == openGroup.id }
             val showOpenGroupName = !appearance.largeGroupsWithoutLabels &&
                 !(appearance.largeDockWithoutLabels && isOpenGroupInDock)
+            val anchorGroupIconSize = when {
+                isOpenGroupInDock && appearance.largeDockWithoutLabels -> dockIconSizeDp
+                appearance.largeGroupsWithoutLabels -> (iconSizeDp + 14.dp).coerceAtMost(76.dp)
+                else -> iconSizeDp
+            }
             GroupOverlay(
                 group = openGroup,
                 appsByKey = uiState.appsByKey,
@@ -2765,6 +2778,7 @@ fun LauncherScreen(
                 cacheVersion = cacheVersion,
                 dragSession = dragSession,
                 anchorCenterRoot = openGroupAnchorRoot,
+                anchorIconSize = anchorGroupIconSize,
                 editable = uiState.isOpenGroupEditable,
                 showGroupName = showOpenGroupName,
                 iconSize = iconSizeDp,
