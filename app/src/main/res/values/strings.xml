@@ -91,6 +91,8 @@
     <string name="settings_section_notifications_summary">Show unread badges on apps</string>
     <string name="settings_section_backup">Backup &amp; restore</string>
     <string name="settings_section_backup_summary">Export or import your layout</string>
+    <string name="settings_group_about">About</string>
+    <string name="settings_version_label">Version</string>
     <string name="appearance_group_sizes">Sizes</string>
     <string name="appearance_grid_columns">Grid columns</string>
     <string name="appearance_icon_size">Icon size</string>
