@@ -2049,42 +2049,13 @@ fun LauncherScreen(
         val panelBgColor = Color(appearance.panelBgColor)
         val panelBgAlpha = (appearance.panelAlpha * (0.88f + 0.12f * openProgress)).coerceIn(0.10f, 1f)
         val isDesktopAppDrag = isDesktopDrag && dragSession?.isWidgetDrag == false
-        val currentPanelTarget = dragSession?.panelTarget ?: PanelDropTarget.None
-        val isHoveringDockFromDesktop = isDesktopAppDrag && (
-            currentPanelTarget is PanelDropTarget.PinnedSlot ||
-                currentPanelTarget is PanelDropTarget.PinnedGroupCandidate
-            )
-        val dockDropHighlight by animateFloatAsState(
-            targetValue = when {
-                isHoveringDockFromDesktop -> 1f
-                isDesktopAppDrag -> 0.35f
-                else -> 0f
-            },
-            animationSpec = tween(durationMillis = 160),
-            label = "dockDropHighlight",
-        )
-        val dockHighlightAccent = MaterialTheme.colorScheme.primary
-        val panelSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(panelSheetHeightDp)
                 .offset { IntOffset(0, currentOffset.roundToInt()) }
-                .clip(panelSheetShape)
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(panelBgColor.copy(alpha = panelBgAlpha))
-                .then(
-                    if (dockDropHighlight > 0.01f) {
-                        Modifier
-                            .background(dockHighlightAccent.copy(alpha = 0.12f * dockDropHighlight))
-                            .border(
-                                width = 1.5.dp,
-                                color = dockHighlightAccent.copy(alpha = 0.62f * dockDropHighlight),
-                                shape = panelSheetShape,
-                            )
-                    } else {
-                        Modifier
-                    },
-                )
                 .nestedScroll(nestedScrollConnection)
                 .draggable(
                     state = panelSheetDragState,
