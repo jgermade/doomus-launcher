@@ -1,5 +1,6 @@
 package com.doomus.launcher
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,13 +12,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.doomus.launcher.data.WidgetHostController
+import com.doomus.launcher.model.DefaultDesktopWidgets
 import com.doomus.launcher.ui.LauncherScreen
 import com.doomus.launcher.ui.theme.DoomusTheme
+import com.doomus.launcher.widgets.DoomusWidgetStyle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private val homeReturnEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
     private val statusMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private var wasStopped = false
+    private var initialSeedChecked = false
 
     private val bindWidgetLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -81,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 statusMessages.tryEmit(getString(R.string.backup_import_error))
                 return@launch
             }
+            markInitialWidgetsSeeded()
             if (widgetsToRestore.isEmpty()) {
                 statusMessages.tryEmit(getString(R.string.backup_import_success))
                 return@launch
@@ -170,11 +176,60 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = application as DoomusApplication
         app.widgetHostController.startListening()
+        maybeSeedInitialWidgets(app)
         if (wasStopped) {
             wasStopped = false
             // Returned from another app: snap cleanly back to Dock if enabled.
             homeReturnEvents.tryEmit(false)
         }
+    }
+
+    private fun markInitialWidgetsSeeded() {
+        initialSeedChecked = true
+        getSharedPreferences(ONBOARDING_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_INITIAL_WIDGETS_SEEDED, true)
+            .apply()
+    }
+
+    private fun maybeSeedInitialWidgets(app: DoomusApplication) {
+        if (initialSeedChecked) return
+        initialSeedChecked = true
+        val prefs = getSharedPreferences(ONBOARDING_PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_INITIAL_WIDGETS_SEEDED, false)) return
+
+        lifecycleScope.launch {
+            val layout = app.layoutRepository.layout.first()
+            markInitialWidgetsSeeded()
+            if (!DefaultDesktopWidgets.shouldSeedInitialWidgets(alreadySeeded = false, layout = layout)) {
+                return@launch
+            }
+            val defaults = DefaultDesktopWidgets.initialEntries(
+                packageName = packageName,
+                columns = layout.appearance.clamped().gridColumns,
+                userSerial = app.appRepository.personalUserSerial,
+            )
+            app.widgetHostController.restoreWidgets(
+                activity = this@MainActivity,
+                entries = defaults,
+                launchBindIntent = { bindIntent -> bindWidgetLauncher.launch(bindIntent) },
+                onWidgetRestored = { appWidgetId, placement ->
+                    lifecycleScope.launch {
+                        app.launcherController.addRestoredDesktopWidget(appWidgetId, placement)
+                    }
+                },
+                onFinished = { restoredCount, _ ->
+                    if (restoredCount > 0) {
+                        DoomusWidgetStyle.refreshAllBuiltinWidgets(this@MainActivity)
+                    }
+                },
+            )
+        }
+    }
+
+    companion object {
+        private const val ONBOARDING_PREFS_NAME = "doomus_onboarding"
+        private const val KEY_INITIAL_WIDGETS_SEEDED = "initial_widgets_seeded"
     }
 
     override fun onNewIntent(intent: Intent) {
