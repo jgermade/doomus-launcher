@@ -1,0 +1,3 @@
+- Added a trailing "+" drop slot when dragging apps into an open group (automatically opens the next row and scrolls into view).
+- Fixed desktop edge page flipping when dragging shortcuts, groups, or widgets to the left or right edge.
+- Zoomed desktop pages smoothly during drag so adjacent and new pages peek into view, with dedicated top room for "Remove from Desktop".
