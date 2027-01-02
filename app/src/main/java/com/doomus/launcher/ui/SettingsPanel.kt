@@ -395,6 +395,23 @@ fun SettingsPanel(
                                     onUpdateAppearance { it.copy(largeDockWithoutLabels = checked) }
                                 },
                             )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp)
+                                    .height(1.dp)
+                                    .background(LocalDoomusColors.current.subtleBorder),
+                            )
+
+                            SettingsToggleRow(
+                                title = stringResource(R.string.appearance_large_groups_title),
+                                subtitle = stringResource(R.string.appearance_large_groups_summary),
+                                checked = appearance.largeGroupsWithoutLabels,
+                                onCheckedChange = { checked ->
+                                    onUpdateAppearance { it.copy(largeGroupsWithoutLabels = checked) }
+                                },
+                            )
                         }
                     }
 

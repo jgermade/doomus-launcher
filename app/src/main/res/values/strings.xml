@@ -99,6 +99,8 @@
     <string name="appearance_label_size">Label size</string>
     <string name="appearance_large_dock_title">Large dock icons without labels</string>
     <string name="appearance_large_dock_summary">Show larger icons in the dock row and hide their names</string>
+    <string name="appearance_large_groups_title">Large group icons without labels</string>
+    <string name="appearance_large_groups_summary">Show larger group icons and hide their names</string>
     <string name="appearance_group_colors">Colors</string>
     <string name="appearance_accent_color">Accent color</string>
     <string name="appearance_drawer_bg">Drawer background</string>

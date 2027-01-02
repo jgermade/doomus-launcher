@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -145,6 +146,7 @@ fun PanelItemTile(
     isReorderTarget: Boolean,
     isGroupArmed: Boolean,
     showLabel: Boolean = true,
+    largeGroupsWithoutLabels: Boolean = false,
     hasNotification: Boolean = false,
     iconSize: Dp = 52.dp,
     labelSize: TextUnit = 12.sp,
@@ -153,6 +155,13 @@ fun PanelItemTile(
     modifier: Modifier = Modifier,
 ) {
     val doomusColors = LocalDoomusColors.current
+    val isLargeGroupNoLabel = largeGroupsWithoutLabels && item is Item.Group
+    val effectiveShowLabel = showLabel && !isLargeGroupNoLabel
+    val effectiveIconSize = if (isLargeGroupNoLabel && showLabel) {
+        (iconSize + 14.dp).coerceAtMost(76.dp)
+    } else {
+        iconSize
+    }
     val scale by animateFloatAsState(
         targetValue = when {
             isGroupArmed -> 1.1f
@@ -177,11 +186,19 @@ fun PanelItemTile(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isLargeGroupNoLabel && showLabel) {
+                    Modifier.heightIn(min = iconSize + 38.dp)
+                } else {
+                    Modifier
+                },
+            )
             .alpha(if (isBeingDragged) 0.25f else 1f)
             .clip(RoundedCornerShape(16.dp))
             .background(highlightColor)
             .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -211,7 +228,7 @@ fun PanelItemTile(
                     group = item,
                     iconCache = iconCache,
                     cacheVersion = cacheVersion,
-                    size = iconSize,
+                    size = effectiveIconSize,
                     highlighted = isGroupArmed,
                 )
             }
@@ -225,7 +242,7 @@ fun PanelItemTile(
             }
         }
 
-        if (showLabel) {
+        if (effectiveShowLabel) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,

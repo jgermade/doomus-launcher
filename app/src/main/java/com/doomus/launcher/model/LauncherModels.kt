@@ -95,6 +95,7 @@ data class AppearanceSettings(
     val widgetTextColor: Long = DEFAULT_WIDGET_TEXT_COLOR,
     val iconPackPackage: String? = null,
     val largeDockWithoutLabels: Boolean = false,
+    val largeGroupsWithoutLabels: Boolean = false,
 ) {
     fun clamped(): AppearanceSettings = copy(
         gridColumns = gridColumns.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
