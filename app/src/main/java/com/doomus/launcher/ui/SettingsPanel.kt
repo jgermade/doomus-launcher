@@ -1025,11 +1025,10 @@ fun SettingsGearIcon(
 
         if (gearAlpha > 0.01f) {
             val gearColor = color.copy(alpha = color.alpha * gearAlpha)
-            val strokeWidth = minDim * 0.105f
-            val bodyRadius = minDim * 0.27f
-            val toothInner = minDim * 0.33f
-            val toothOuter = minDim * 0.44f
-            val innerHoleRadius = minDim * 0.11f
+            val strokeWidth = minDim * 0.115f
+            val bodyRadius = minDim * 0.23f
+            val toothInner = minDim * 0.30f
+            val toothOuter = minDim * 0.41f
 
             rotate(degrees = progress * 50f, pivot = Offset(cx, cy)) {
                 drawCircle(
@@ -1038,21 +1037,15 @@ fun SettingsGearIcon(
                     center = Offset(cx, cy),
                     style = Stroke(width = strokeWidth),
                 )
-                drawCircle(
-                    color = gearColor,
-                    radius = innerHoleRadius,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = strokeWidth * 0.85f),
-                )
-                for (i in 0 until 8) {
-                    val angle = i * (PI / 4.0)
+                for (i in 0 until 6) {
+                    val angle = i * (PI / 3.0) - PI / 2.0
                     val dx = cos(angle).toFloat()
                     val dy = sin(angle).toFloat()
                     drawLine(
                         color = gearColor,
                         start = Offset(cx + dx * toothInner, cy + dy * toothInner),
                         end = Offset(cx + dx * toothOuter, cy + dy * toothOuter),
-                        strokeWidth = strokeWidth * 1.15f,
+                        strokeWidth = strokeWidth * 1.2f,
                         cap = StrokeCap.Round,
                     )
                 }
