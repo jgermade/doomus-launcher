@@ -1,0 +1,1 @@
+- Fixed desktop shortcut drag coordinates across pages so drop previews and returning to the previous page track your finger accurately.
