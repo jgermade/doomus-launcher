@@ -561,7 +561,7 @@ private fun DesktopGridPage(
 
             val isBeingDragged =
                 (dragSession?.origin as? DragOrigin.Desktop)?.desktopIndex == globalIndex
-            var itemBounds by remember { mutableStateOf(Rect.Zero) }
+            var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val itemWidth = cellWidth * placement.width +
                 desktopCellSpacing * (placement.width - 1)
             val itemHeight = cellHeight * placement.height
@@ -579,9 +579,6 @@ private fun DesktopGridPage(
                     )
                     .width(itemWidth)
                     .height(itemHeight)
-                    .onGloballyPositioned { coords ->
-                        itemBounds = coords.boundsInRoot()
-                    }
                     .alpha(boxAlpha),
                 contentAlignment = Alignment.Center,
             ) {
@@ -609,10 +606,17 @@ private fun DesktopGridPage(
                             labelColor = Color.White,
                             labelShadow = true,
                             modifier = Modifier
+                                .onGloballyPositioned { coords ->
+                                    itemCoords = coords
+                                }
                                 .clickable(enabled = dragSession == null && resizingWidgetId == null) {
                                     when (val target = desktopItem.item) {
                                         is Item.App -> onAppClick(target.key)
-                                        is Item.Group -> onGroupClick(globalIndex, itemBounds.center)
+                                        is Item.Group -> {
+                                            val center = itemCoords?.takeIf { it.isAttached }
+                                                ?.boundsInRoot()?.center ?: Offset.Zero
+                                            onGroupClick(globalIndex, center)
+                                        }
                                     }
                                 }
                                 .pointerInput(globalIndex, desktopItem.item, placement, resizingWidgetId) {
@@ -622,10 +626,12 @@ private fun DesktopGridPage(
                                             haptic.performHapticFeedback(
                                                 HapticFeedbackType.LongPress,
                                             )
-                                            val rootPos = Offset(
-                                                x = itemBounds.left + localOffset.x,
-                                                y = itemBounds.top + localOffset.y,
-                                            )
+                                            val coords = itemCoords
+                                            val rootPos = if (coords != null && coords.isAttached) {
+                                                coords.localToRoot(localOffset)
+                                            } else {
+                                                localOffset
+                                            }
                                             onStartDesktopDrag(
                                                 globalIndex,
                                                 desktopItem.item,
@@ -636,12 +642,10 @@ private fun DesktopGridPage(
                                         },
                                         onDrag = { change, _ ->
                                             change.consume()
-                                            onDragMoveAbsolute(
-                                                Offset(
-                                                    x = itemBounds.left + change.position.x,
-                                                    y = itemBounds.top + change.position.y,
-                                                ),
-                                            )
+                                            val coords = itemCoords
+                                            if (coords != null && coords.isAttached) {
+                                                onDragMoveAbsolute(coords.localToRoot(change.position))
+                                            }
                                         },
                                         onDragEnd = { onDragEnd() },
                                         onDragCancel = { onDragCancel() },
@@ -750,13 +754,13 @@ private fun DesktopWidgetTile(
     }
 
     if (hostView == null) {
-        var tileBounds by remember { mutableStateOf(Rect.Zero) }
+        var tileCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(vertical = 3.dp)
                 .alpha(widgetAlpha)
-                .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
+                .onGloballyPositioned { coords -> tileCoords = coords }
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0x991C2230))
                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
@@ -764,26 +768,27 @@ private fun DesktopWidgetTile(
                     detectDragGesturesAfterLongPress(
                         onDragStart = { localOffset ->
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val coords = tileCoords
+                            val rootPos = if (coords != null && coords.isAttached) {
+                                coords.localToRoot(localOffset)
+                            } else {
+                                localOffset
+                            }
                             currentOnStartWidgetDrag(
                                 currentGlobalIndex,
                                 widget.appWidgetId,
                                 fallbackLabel,
                                 currentPlacement.width,
                                 currentPlacement.height,
-                                Offset(
-                                    tileBounds.left + localOffset.x,
-                                    tileBounds.top + localOffset.y,
-                                ),
+                                rootPos,
                             )
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            currentOnDragMoveAbsolute(
-                                Offset(
-                                    tileBounds.left + change.position.x,
-                                    tileBounds.top + change.position.y,
-                                ),
-                            )
+                            val coords = tileCoords
+                            if (coords != null && coords.isAttached) {
+                                currentOnDragMoveAbsolute(coords.localToRoot(change.position))
+                            }
                         },
                         onDragEnd = { currentOnWidgetDragEnd(widget.appWidgetId, true) },
                         onDragCancel = { currentOnDragCancel() },
