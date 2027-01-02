@@ -1482,10 +1482,19 @@ fun LauncherScreen(
                     val lp = WindowManager.LayoutParams().apply {
                         copyFrom(window.attributes)
                         blurBehindRadius = targetWallpaperBlurPx
-                        flags = if (targetWallpaperBlurPx > 0) {
-                            flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                        if (targetWallpaperBlurPx > 0) {
+                            flags = flags or
+                                WindowManager.LayoutParams.FLAG_BLUR_BEHIND or
+                                WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                            // SurfaceFlinger culls the behind-blur Dim Layer as invisible when its
+                            // alpha is 0; a minimal non-zero dimAmount keeps the layer active while
+                            // our Compose scrim controls the user's overlay color and opacity.
+                            dimAmount = 0.01f
                         } else {
-                            flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                            flags = flags and
+                                WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
+                                WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+                            dimAmount = 0f
                         }
                     }
                     window.attributes = lp
@@ -1498,7 +1507,10 @@ fun LauncherScreen(
                     val lp = WindowManager.LayoutParams().apply {
                         copyFrom(window.attributes)
                         blurBehindRadius = 0
-                        flags = flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                        dimAmount = 0f
+                        flags = flags and
+                            WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv() and
+                            WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
                     }
                     window.attributes = lp
                     window.setBackgroundBlurRadius(0)
