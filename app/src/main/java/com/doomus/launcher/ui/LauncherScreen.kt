@@ -2048,13 +2048,43 @@ fun LauncherScreen(
         // Layer 3: Unified panel sheet; slides horizontally into Settings (including bottom bar).
         val panelBgColor = Color(appearance.panelBgColor)
         val panelBgAlpha = (appearance.panelAlpha * (0.88f + 0.12f * openProgress)).coerceIn(0.10f, 1f)
+        val isDesktopAppDrag = isDesktopDrag && dragSession?.isWidgetDrag == false
+        val currentPanelTarget = dragSession?.panelTarget ?: PanelDropTarget.None
+        val isHoveringDockFromDesktop = isDesktopAppDrag && (
+            currentPanelTarget is PanelDropTarget.PinnedSlot ||
+                currentPanelTarget is PanelDropTarget.PinnedGroupCandidate
+            )
+        val dockDropHighlight by animateFloatAsState(
+            targetValue = when {
+                isHoveringDockFromDesktop -> 1f
+                isDesktopAppDrag -> 0.35f
+                else -> 0f
+            },
+            animationSpec = tween(durationMillis = 160),
+            label = "dockDropHighlight",
+        )
+        val dockHighlightAccent = MaterialTheme.colorScheme.primary
+        val panelSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(panelSheetHeightDp)
                 .offset { IntOffset(0, currentOffset.roundToInt()) }
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .clip(panelSheetShape)
                 .background(panelBgColor.copy(alpha = panelBgAlpha))
+                .then(
+                    if (dockDropHighlight > 0.01f) {
+                        Modifier
+                            .background(dockHighlightAccent.copy(alpha = 0.12f * dockDropHighlight))
+                            .border(
+                                width = 1.5.dp,
+                                color = dockHighlightAccent.copy(alpha = 0.62f * dockDropHighlight),
+                                shape = panelSheetShape,
+                            )
+                    } else {
+                        Modifier
+                    },
+                )
                 .nestedScroll(nestedScrollConnection)
                 .draggable(
                     state = panelSheetDragState,
@@ -2319,11 +2349,6 @@ fun LauncherScreen(
                         label = "unpinDrawerHighlight",
                     )
                     val unpinHighlightAccent = MaterialTheme.colorScheme.primary
-                    val isDockDropFromDesktop = dragSession != null &&
-                        isDesktopDrag &&
-                        dragSession?.isWidgetDrag == false &&
-                        (panelTarget is PanelDropTarget.PinnedSlot ||
-                            panelTarget is PanelDropTarget.PinnedGroupCandidate)
                     val currentPinnedExtraAlpha by rememberUpdatedState(pinnedExtraAlpha)
                     val currentAlphabeticalAlpha by rememberUpdatedState(alphabeticalDrawerAlpha)
                     val currentPanelColumns by rememberUpdatedState(panelColumns)
@@ -2548,7 +2573,7 @@ fun LauncherScreen(
                             }
 
                             val slotAcceptsDropVisual = isDraggingInPanel ||
-                                (isDockRow && isDockDropFromDesktop)
+                                (isDockRow && isDesktopAppDrag)
                             val isDropTarget = slotAcceptsDropVisual && (
                                 (panelTarget is PanelDropTarget.PinnedSlot && panelTarget.slotIndex == slotIndex) ||
                                     (panelTarget is PanelDropTarget.PinnedGroupCandidate &&
