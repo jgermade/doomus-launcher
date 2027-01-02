@@ -1,8 +1,9 @@
 package com.doomus.launcher.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -88,6 +90,7 @@ import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.PackageUserKey
 import com.doomus.launcher.ui.theme.LocalDoomusColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val GROUP_EDGE_FLIP_DELAY_MS = 380L
 
@@ -134,7 +137,24 @@ fun GroupOverlay(
     var gridBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
     var cardSize by remember(group.id) { mutableStateOf(IntSize.Zero) }
     val openAnim = remember(group.id) { Animatable(0f) }
+    var isClosing by remember(group.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+
+    fun dismissAnimated() {
+        if (isClosing) return
+        isClosing = true
+        if (currentEditable && showGroupName) {
+            currentOnRenameGroup(nameFieldState.text.toString())
+        }
+        scope.launch {
+            openAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+            )
+            onDismiss()
+        }
+    }
 
     val showTrailingDropSlot = editable &&
         !hiddenForDetach &&
@@ -146,14 +166,14 @@ fun GroupOverlay(
     val gridSpec = GroupGridLayout.compute(totalSlots)
     val pagerState = rememberPagerState(initialPage = 0) { gridSpec.pageCount }
 
-    // Smooth spring entrance once exact card dimensions are known (eliminates any frame-1 flicker).
+    // Smooth spring expansion directly from the small group icon once exact card size is known.
     LaunchedEffect(group.id, cardSize != IntSize.Zero) {
-        if (cardSize != IntSize.Zero && openAnim.value == 0f) {
+        if (cardSize != IntSize.Zero && !isClosing && openAnim.value == 0f) {
             openAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = 0.82f,
+                    stiffness = 460f,
                 ),
             )
         }
@@ -218,10 +238,7 @@ fun GroupOverlay(
                 indication = null,
                 onClick = {
                     if (currentDragSession == null) {
-                        if (currentEditable && showGroupName) {
-                            currentOnRenameGroup(nameFieldState.text.toString())
-                        }
-                        onDismiss()
+                        dismissAnimated()
                     }
                 },
             ),
@@ -259,6 +276,23 @@ fun GroupOverlay(
             marginPx = marginPx,
         )
 
+        val iconSizePx = with(density) { iconSize.toPx() }
+        val startScale = if (cardSize.width > 0) {
+            (iconSizePx / cardSize.width.toFloat()).coerceIn(0.20f, 0.45f)
+        } else {
+            0.25f
+        }
+        val startTx = if (anchorCenterRoot != null && cardSize.width > 0) {
+            anchorCenterRoot.x - (popupOffset.x + cardSize.width / 2f)
+        } else {
+            0f
+        }
+        val startTy = if (anchorCenterRoot != null && cardSize.height > 0) {
+            anchorCenterRoot.y - (popupOffset.y + cardSize.height / 2f)
+        } else {
+            0f
+        }
+
         Column(
             modifier = Modifier
                 .offset { IntOffset(popupOffset.x, popupOffset.y) }
@@ -266,10 +300,13 @@ fun GroupOverlay(
                 .onSizeChanged { cardSize = it }
                 .graphicsLayer {
                     val t = openAnim.value
-                    alpha = if (cardSize == IntSize.Zero) 0f else t.coerceIn(0f, 1f)
-                    val scale = 0.84f + 0.16f * t
+                    val clamped = t.coerceIn(0f, 1f)
+                    alpha = if (cardSize == IntSize.Zero) 0f else (clamped * 2.4f).coerceIn(0f, 1f)
+                    val scale = startScale + (1f - startScale) * t
                     scaleX = scale
                     scaleY = scale
+                    translationX = startTx * (1f - t)
+                    translationY = startTy * (1f - t)
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
