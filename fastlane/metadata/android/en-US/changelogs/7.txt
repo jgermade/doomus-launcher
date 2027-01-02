@@ -1,0 +1,2 @@
+- Redesigned open group popups to prioritize square layouts (2x2 for 3 apps, 3x2 for 4-6 apps, 3x3 max) with horizontal paging beyond 9 apps.
+- Eliminated the brief stray-icon flicker when opening larger groups and added a smooth spring entrance animation.
