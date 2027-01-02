@@ -1,5 +1,8 @@
 package com.doomus.launcher.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,17 +20,15 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -82,10 +82,14 @@ import com.doomus.launcher.data.IconCache
 import com.doomus.launcher.model.AppInfo
 import com.doomus.launcher.model.CellBounds
 import com.doomus.launcher.model.ComponentKey
+import com.doomus.launcher.model.GroupGridLayout
 import com.doomus.launcher.model.GroupPopupPositioning
 import com.doomus.launcher.model.Item
 import com.doomus.launcher.model.PackageUserKey
 import com.doomus.launcher.ui.theme.LocalDoomusColors
+import kotlinx.coroutines.delay
+
+private const val GROUP_EDGE_FLIP_DELAY_MS = 380L
 
 @Composable
 fun GroupOverlay(
@@ -102,6 +106,7 @@ fun GroupOverlay(
     showNotificationDots: Boolean = true,
     onCardBoundsChanged: (Rect) -> Unit,
     onCellBoundsChanged: (Int, CellBounds) -> Unit,
+    onCellBoundsRemoved: (Int) -> Unit = {},
     onAppClick: (ComponentKey) -> Unit,
     onRenameGroup: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -124,20 +129,72 @@ fun GroupOverlay(
     val currentOnRenameGroup by rememberUpdatedState(onRenameGroup)
     val nameFieldState = rememberTextFieldState(initialText = group.name)
 
-    val localCellBounds = remember { mutableStateMapOf<Int, CellBounds>() }
-    val gridState = rememberLazyGridState()
+    val localCellBounds = remember(group.id) { mutableStateMapOf<Int, CellBounds>() }
     var gridBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    var cardSize by remember(group.id) { mutableStateOf(IntSize.Zero) }
+    val openAnim = remember(group.id) { Animatable(0f) }
     val density = LocalDensity.current
+
     val showTrailingDropSlot = editable &&
         !hiddenForDetach &&
         dragSession != null &&
         dragSession.item is Item.App &&
         dragSession.origin !is DragOrigin.Group
 
-    LaunchedEffect(showTrailingDropSlot, group.id) {
-        if (showTrailingDropSlot) {
-            gridState.animateScrollToItem(group.apps.size)
+    val totalSlots = group.apps.size + if (showTrailingDropSlot) 1 else 0
+    val gridSpec = GroupGridLayout.compute(totalSlots)
+    val pagerState = rememberPagerState(initialPage = 0) { gridSpec.pageCount }
+
+    // Smooth spring entrance once exact card dimensions are known (eliminates any frame-1 flicker).
+    LaunchedEffect(group.id, cardSize != IntSize.Zero) {
+        if (cardSize != IntSize.Zero && openAnim.value == 0f) {
+            openAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.80f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+
+    // Auto-scroll to the last page when dragging an external app into a multi-page group so the
+    // trailing "+" drop slot is immediately visible.
+    LaunchedEffect(showTrailingDropSlot, group.id, gridSpec.pageCount) {
+        if (showTrailingDropSlot && gridSpec.pageCount > 1) {
+            pagerState.animateScrollToPage(gridSpec.pageCount - 1)
+        }
+    }
+
+    // Keep hit-test bounds scoped strictly to the active page so hidden pages never intercept drags.
+    LaunchedEffect(pagerState.currentPage, totalSlots) {
+        val activeRange = GroupGridLayout.pageSlotRange(totalSlots, pagerState.currentPage)
+        val stale = localCellBounds.keys.filter { it !in activeRange }
+        for (idx in stale) {
+            localCellBounds.remove(idx)
+            onCellBoundsRemoved(idx)
+        }
+    }
+
+    // Auto-flip group pages while dragging near the left/right edges of a multi-page folder card.
+    val edgeMarginPx = with(density) { 32.dp.toPx() }
+    val pointerX = dragSession?.pointerRoot?.x
+    val groupEdgeDir = when {
+        dragSession == null || hiddenForDetach || gridSpec.pageCount <= 1 ||
+            gridBoundsInRoot == Rect.Zero || pointerX == null -> 0
+        pointerX < gridBoundsInRoot.left + edgeMarginPx && pagerState.currentPage > 0 -> -1
+        pointerX > gridBoundsInRoot.right - edgeMarginPx &&
+            pagerState.currentPage < gridSpec.pageCount - 1 -> 1
+        else -> 0
+    }
+    LaunchedEffect(groupEdgeDir, gridSpec.pageCount) {
+        if (groupEdgeDir == 0) return@LaunchedEffect
+        while (true) {
+            delay(GROUP_EDGE_FLIP_DELAY_MS)
+            val nextPage = pagerState.currentPage + groupEdgeDir
+            if (nextPage !in 0 until gridSpec.pageCount) return@LaunchedEffect
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            pagerState.animateScrollToPage(nextPage)
         }
     }
 
@@ -154,7 +211,7 @@ fun GroupOverlay(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = if (hiddenForDetach) 0f else 1f }
-            .background(Color(0x66000000))
+            .background(Color(0x66000000).copy(alpha = 0.40f * openAnim.value.coerceIn(0f, 1f)))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -178,6 +235,17 @@ fun GroupOverlay(
         }
         val marginPx = with(density) { 16.dp.toPx() }
 
+        val cellGapH = 8.dp
+        val cellGapV = 10.dp
+        val cardPadding = 16.dp
+        val cellWidth = (iconSize + 32.dp).coerceIn(76.dp, 96.dp)
+        val cellHeight = iconSize + 38.dp
+        val targetCardWidth = (
+            cellWidth * gridSpec.columns +
+                cellGapH * (gridSpec.columns - 1) +
+                cardPadding * 2
+            ).coerceAtMost(maxWidth - 32.dp)
+
         val popupOffset = GroupPopupPositioning.computeTopLeft(
             anchorCenterX = anchorCenterRoot?.x,
             anchorCenterY = anchorCenterRoot?.y,
@@ -193,9 +261,15 @@ fun GroupOverlay(
         Column(
             modifier = Modifier
                 .offset { IntOffset(popupOffset.x, popupOffset.y) }
-                .widthIn(min = 240.dp, max = 312.dp)
+                .width(targetCardWidth)
                 .onSizeChanged { cardSize = it }
-                .graphicsLayer { alpha = if (cardSize == IntSize.Zero) 0f else 1f },
+                .graphicsLayer {
+                    val t = openAnim.value
+                    alpha = if (cardSize == IntSize.Zero) 0f else t.coerceIn(0f, 1f)
+                    val scale = 0.84f + 0.16f * t
+                    scaleX = scale
+                    scaleY = scale
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (editable) {
@@ -245,9 +319,10 @@ fun GroupOverlay(
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
-            // Rounded folder box containing strictly the group's icons.
+            // Rounded folder box containing strictly the group's icons (synchronous non-lazy grid
+            // inside HorizontalPager so card frame and all icons draw together on frame 1).
             val doomusColors = LocalDoomusColors.current
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { coords ->
@@ -261,17 +336,12 @@ fun GroupOverlay(
                         indication = null,
                         onClick = {},
                     )
-                    .padding(16.dp),
+                    .padding(cardPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Host long-press drag on the persistent grid container so dragging an app out of
-                // the group card (or across grid recompositions) never cancels the pointer stream.
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    state = gridState,
-                    userScrollEnabled = dragSession == null,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
                         .onGloballyPositioned { coords ->
                             gridBoundsInRoot = coords.boundsInRoot()
                         }
@@ -315,159 +385,233 @@ fun GroupOverlay(
                                 },
                             )
                         },
-                    contentPadding = PaddingValues(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(
-                        items = group.apps,
-                        key = { _, key -> "${key.userSerial}/${key.packageName}/${key.className}" },
-                    ) { index, appKey ->
-                        val label = appsByKey[appKey]?.label ?: appKey.packageName
-                        val isDraggedFromHere =
-                            (dragSession?.origin as? DragOrigin.Group)?.let {
-                                it.groupId == group.id && it.appIndex == index
-                            } == true
-                        val isDropTarget = dragSession != null && dragSession.groupDropIndex == index
-
-                        DisposableEffect(index) {
-                            onDispose { localCellBounds.remove(index) }
-                        }
+                    HorizontalPager(
+                        state = pagerState,
+                        userScrollEnabled = dragSession == null && gridSpec.pageCount > 1,
+                        beyondViewportPageCount = 1,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { pageIndex ->
+                        val isActivePage = pageIndex == pagerState.currentPage
+                        val pageStart = pageIndex * gridSpec.pageCapacity
 
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onGloballyPositioned { coords ->
-                                    val rect = coords.boundsInRoot()
-                                    val bounds = CellBounds(
-                                        index = index,
-                                        left = rect.left,
-                                        top = rect.top,
-                                        right = rect.right,
-                                        bottom = rect.bottom,
-                                    )
-                                    localCellBounds[index] = bounds
-                                    onCellBoundsChanged(index, bounds)
-                                }
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isDropTarget) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                )
-                                .graphicsLayer { alpha = if (isDraggedFromHere) 0.25f else 1f }
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        if (currentDragSession == null) {
-                                            onAppClick(appKey)
-                                        }
-                                    },
-                                )
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(cellGapV),
                         ) {
-                        val hasBadge = showNotificationDots &&
-                            (notificationCounts[PackageUserKey(appKey.packageName, appKey.userSerial)] ?: 0) > 0
-                        Box(contentAlignment = Alignment.Center) {
-                            CachedAppIcon(
-                                key = appKey,
-                                contentDescription = label,
-                                iconCache = iconCache,
-                                cacheVersion = cacheVersion,
-                                size = iconSize,
-                            )
-                            if (hasBadge && !isDraggedFromHere) {
-                                NotificationDot(
+                            for (row in 0 until gridSpec.rows) {
+                                Row(
                                     modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .offset(x = 2.dp, y = (-2).dp),
-                                )
-                            }
-                        }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
-
-                    if (showTrailingDropSlot) {
-                        item(key = "trailing_drop_slot") {
-                            val isTrailingActive = dragSession?.groupDropIndex == null ||
-                                dragSession.groupDropIndex == group.apps.size
-                            val accentColor = MaterialTheme.colorScheme.primary
-                            val slotColor = if (isTrailingActive) {
-                                accentColor
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (isTrailingActive) {
-                                            accentColor.copy(alpha = 0.16f)
-                                        } else {
-                                            Color.Transparent
-                                        },
-                                    )
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(iconSize),
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .height(cellHeight),
+                                    horizontalArrangement = Arrangement.spacedBy(cellGapH),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        val strokePx = 1.6.dp.toPx()
-                                        val cornerPx = 14.dp.toPx()
-                                        drawRoundRect(
-                                            color = slotColor,
-                                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                                            style = Stroke(
-                                                width = strokePx,
-                                                pathEffect = PathEffect.dashPathEffect(
-                                                    floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
-                                                ),
-                                            ),
-                                        )
-                                        val arm = size.minDimension * 0.20f
-                                        val cx = size.width / 2f
-                                        val cy = size.height / 2f
-                                        val plusStroke = 2.dp.toPx()
-                                        drawLine(
-                                            color = slotColor,
-                                            start = Offset(cx - arm, cy),
-                                            end = Offset(cx + arm, cy),
-                                            strokeWidth = plusStroke,
-                                            cap = StrokeCap.Round,
-                                        )
-                                        drawLine(
-                                            color = slotColor,
-                                            start = Offset(cx, cy - arm),
-                                            end = Offset(cx, cy + arm),
-                                            strokeWidth = plusStroke,
-                                            cap = StrokeCap.Round,
-                                        )
+                                    for (col in 0 until gridSpec.columns) {
+                                        val globalSlot = pageStart + row * gridSpec.columns + col
+                                        when {
+                                            globalSlot < group.apps.size -> {
+                                                val appKey = group.apps[globalSlot]
+                                                val label = appsByKey[appKey]?.label ?: appKey.packageName
+                                                val isDraggedFromHere =
+                                                    (dragSession?.origin as? DragOrigin.Group)?.let {
+                                                        it.groupId == group.id && it.appIndex == globalSlot
+                                                    } == true
+                                                val isDropTarget = dragSession != null &&
+                                                    dragSession.groupDropIndex == globalSlot
+
+                                                DisposableEffect(globalSlot, isActivePage) {
+                                                    onDispose {
+                                                        if (isActivePage) {
+                                                            localCellBounds.remove(globalSlot)
+                                                            onCellBoundsRemoved(globalSlot)
+                                                        }
+                                                    }
+                                                }
+
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(cellHeight)
+                                                        .onGloballyPositioned { coords ->
+                                                            if (!isActivePage) return@onGloballyPositioned
+                                                            val rect = coords.boundsInRoot()
+                                                            val bounds = CellBounds(
+                                                                index = globalSlot,
+                                                                left = rect.left,
+                                                                top = rect.top,
+                                                                right = rect.right,
+                                                                bottom = rect.bottom,
+                                                            )
+                                                            localCellBounds[globalSlot] = bounds
+                                                            onCellBoundsChanged(globalSlot, bounds)
+                                                        }
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(
+                                                            if (isDropTarget) {
+                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                                            } else {
+                                                                Color.Transparent
+                                                            },
+                                                        )
+                                                        .graphicsLayer {
+                                                            alpha = if (isDraggedFromHere) 0.25f else 1f
+                                                        }
+                                                        .clickable(
+                                                            interactionSource = remember {
+                                                                MutableInteractionSource()
+                                                            },
+                                                            indication = null,
+                                                            onClick = {
+                                                                if (currentDragSession == null) {
+                                                                    onAppClick(appKey)
+                                                                }
+                                                            },
+                                                        )
+                                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center,
+                                                ) {
+                                                    val hasBadge = showNotificationDots &&
+                                                        (notificationCounts[PackageUserKey(appKey.packageName, appKey.userSerial)] ?: 0) > 0
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        CachedAppIcon(
+                                                            key = appKey,
+                                                            contentDescription = label,
+                                                            iconCache = iconCache,
+                                                            cacheVersion = cacheVersion,
+                                                            size = iconSize,
+                                                        )
+                                                        if (hasBadge && !isDraggedFromHere) {
+                                                            NotificationDot(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.TopEnd)
+                                                                    .offset(x = 2.dp, y = (-2).dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = labelSize,
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                            }
+
+                                            showTrailingDropSlot && globalSlot == group.apps.size -> {
+                                                val isTrailingActive = dragSession?.groupDropIndex == null ||
+                                                    dragSession.groupDropIndex == group.apps.size
+                                                val accentColor = MaterialTheme.colorScheme.primary
+                                                val slotColor = if (isTrailingActive) {
+                                                    accentColor
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+                                                }
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(cellHeight)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(
+                                                            if (isTrailingActive) {
+                                                                accentColor.copy(alpha = 0.16f)
+                                                            } else {
+                                                                Color.Transparent
+                                                            },
+                                                        )
+                                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center,
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier.size(iconSize),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                                            val strokePx = 1.6.dp.toPx()
+                                                            val cornerPx = 14.dp.toPx()
+                                                            drawRoundRect(
+                                                                color = slotColor,
+                                                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                                                style = Stroke(
+                                                                    width = strokePx,
+                                                                    pathEffect = PathEffect.dashPathEffect(
+                                                                        floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
+                                                                    ),
+                                                                ),
+                                                            )
+                                                            val arm = size.minDimension * 0.20f
+                                                            val cx = size.width / 2f
+                                                            val cy = size.height / 2f
+                                                            val plusStroke = 2.dp.toPx()
+                                                            drawLine(
+                                                                color = slotColor,
+                                                                start = Offset(cx - arm, cy),
+                                                                end = Offset(cx + arm, cy),
+                                                                strokeWidth = plusStroke,
+                                                                cap = StrokeCap.Round,
+                                                            )
+                                                            drawLine(
+                                                                color = slotColor,
+                                                                start = Offset(cx, cy - arm),
+                                                                end = Offset(cx, cy + arm),
+                                                                strokeWidth = plusStroke,
+                                                                cap = StrokeCap.Round,
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        text = " ",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontSize = labelSize,
+                                                        ),
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+
+                                            else -> {
+                                                Spacer(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(cellHeight),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = " ",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize),
-                                    maxLines = 1,
-                                )
                             }
+                        }
+                    }
+                }
+
+                if (gridSpec.pageCount > 1) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(gridSpec.pageCount) { page ->
+                            val selected = page == pagerState.currentPage
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 7.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+                                        },
+                                    ),
+                            )
                         }
                     }
                 }

@@ -2763,6 +2763,7 @@ fun LauncherScreen(
                 showNotificationDots = uiState.general.showNotificationDots,
                 onCardBoundsChanged = { groupCardBounds = it },
                 onCellBoundsChanged = { idx, bounds -> groupCellBounds[idx] = bounds },
+                onCellBoundsRemoved = { idx -> groupCellBounds.remove(idx) },
                 onAppClick = { key ->
                     controller.closeGroup()
                     launchWithFeedback(key)
