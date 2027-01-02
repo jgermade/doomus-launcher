@@ -1,0 +1,2 @@
+- Added an Appearance option to show larger group icons without labels across the dock, drawer, and desktop.
+- Displayed the installed app version under Settings > General > About.
