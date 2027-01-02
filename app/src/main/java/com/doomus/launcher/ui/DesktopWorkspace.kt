@@ -193,25 +193,31 @@ fun DesktopWorkspace(
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "desktopDragHorizontalPeek",
                 )
-                val dragPageVerticalInset by animateDpAsState(
-                    targetValue = if (isDesktopDrag) 14.dp else 0.dp,
+                val dragPageTopInset by animateDpAsState(
+                    targetValue = if (isDesktopDrag) 52.dp else 0.dp,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "desktopDragVerticalInset",
+                    label = "desktopDragTopInset",
+                )
+                val dragPageBottomInset by animateDpAsState(
+                    targetValue = if (isDesktopDrag) 6.dp else 0.dp,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "desktopDragBottomInset",
                 )
                 val dragPageHorizontalPeekPx = with(density) { dragPageHorizontalPeek.toPx() }
-                val dragPageVerticalInsetPx = with(density) { dragPageVerticalInset.toPx() }
+                val dragPageTopInsetPx = with(density) { dragPageTopInset.toPx() }
+                val dragPageBottomInsetPx = with(density) { dragPageBottomInset.toPx() }
                 var rawPagerBounds by remember { mutableStateOf(Rect.Zero) }
                 SideEffect {
                     if (rawPagerBounds != Rect.Zero) {
                         onGridBoundsChanged(
                             Rect(
                                 left = rawPagerBounds.left + dragPageHorizontalPeekPx,
-                                top = rawPagerBounds.top + dragPageVerticalInsetPx,
+                                top = rawPagerBounds.top + dragPageTopInsetPx,
                                 right = (rawPagerBounds.right - dragPageHorizontalPeekPx).coerceAtLeast(
                                     rawPagerBounds.left + dragPageHorizontalPeekPx + 1f,
                                 ),
-                                bottom = (rawPagerBounds.bottom - dragPageVerticalInsetPx).coerceAtLeast(
-                                    rawPagerBounds.top + dragPageVerticalInsetPx + 1f,
+                                bottom = (rawPagerBounds.bottom - dragPageBottomInsetPx).coerceAtLeast(
+                                    rawPagerBounds.top + dragPageTopInsetPx + 1f,
                                 ),
                             ),
                         )
@@ -220,8 +226,8 @@ fun DesktopWorkspace(
 
                 // Multi-page cell-based desktop pager sized to exact whole drawer-sized rows so
                 // pixelToPlacement and cell rendering align 1:1 with the dock & drawer below.
-                // During desktop drags, pages zoom slightly inward so adjacent/new desktop pages
-                // peek cleanly on the screen edges.
+                // During desktop drags, pages zoom slightly inward and leave clean top room for
+                // the "Remove from Desktop" bar while adjacent/new pages peek on the edges.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -245,8 +251,8 @@ fun DesktopWorkspace(
                         val isTrailingEmptyPage = isDesktopDrag &&
                             pageIndex == pageCount - 1 &&
                             desktopItems.none { it.placement.page == pageIndex }
-                        val pageCellHeight = ((gridHeight - dragPageVerticalInset * 2) / effectiveRows)
-                            .coerceAtLeast(48.dp)
+                        val pageCellHeight = ((gridHeight - dragPageTopInset - dragPageBottomInset) / effectiveRows)
+                            .coerceAtLeast(44.dp)
                         DesktopGridPage(
                             pageIndex = pageIndex,
                             desktopItems = desktopItems,
@@ -267,7 +273,8 @@ fun DesktopWorkspace(
                             widgetVisibilityAlpha = widgetVisibilityAlpha,
                             isContextMenuOpen = isContextMenuOpen,
                             isTrailingEmptyPage = isTrailingEmptyPage,
-                            verticalInset = dragPageVerticalInset,
+                            topInset = dragPageTopInset,
+                            bottomInset = dragPageBottomInset,
                             previewPlacement = dragSession?.desktopPreviewPlacement?.takeIf {
                                 it.page == pageIndex
                             },
@@ -306,7 +313,7 @@ fun DesktopWorkspace(
                                 .align(
                                     if (edgeFlip == DragEdge.Left) Alignment.CenterStart else Alignment.CenterEnd,
                                 )
-                                .padding(vertical = 32.dp)
+                                .padding(top = dragPageTopInset + 18.dp, bottom = dragPageBottomInset + 18.dp)
                                 .width(6.dp)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(999.dp))
@@ -409,7 +416,8 @@ private fun DesktopGridPage(
     widgetVisibilityAlpha: Float,
     isContextMenuOpen: Boolean,
     isTrailingEmptyPage: Boolean,
-    verticalInset: Dp,
+    topInset: Dp,
+    bottomInset: Dp,
     previewPlacement: Placement?,
     pageFull: Boolean,
     onAppClick: (ComponentKey) -> Unit,
@@ -446,7 +454,7 @@ private fun DesktopGridPage(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(vertical = verticalInset)
+            .padding(top = topInset, bottom = bottomInset)
             .onGloballyPositioned { pageCoords = it }
             .pointerInput(resizingWidgetId, isContextMenuOpen) {
                 if (resizingWidgetId != null || isContextMenuOpen) {
