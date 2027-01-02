@@ -2,8 +2,8 @@ package com.doomus.launcher.model
 
 /**
  * Pure domain definition of the default built-in widgets placed on a fresh installation:
- * - Time (Minimal Clock 2x1, time only without date) at the top-left of page 0.
- * - Date (Calendar 1x1) at the top-right of page 0.
+ * - Date (Calendar 1x1) at the top-left of page 0.
+ * - Time (Minimal Clock 2x1, time only without date) at the top-right of page 0.
  */
 object DefaultDesktopWidgets {
 
@@ -27,29 +27,30 @@ object DefaultDesktopWidgets {
         userSerial: Long = 0L,
     ): List<WidgetBackupEntry> {
         val safeColumns = columns.coerceAtLeast(3)
-        val calendarX = (safeColumns - 1).coerceAtLeast(2)
+        val clockWidth = 2
+        val clockX = (safeColumns - clockWidth).coerceAtLeast(1)
         return listOf(
-            WidgetBackupEntry(
-                providerPackage = packageName,
-                providerClass = MINIMAL_CLOCK_PROVIDER_CLASS,
-                userSerial = userSerial,
-                placement = Placement(
-                    page = 0,
-                    x = 0,
-                    y = 0,
-                    width = 2,
-                    height = 1,
-                ),
-            ),
             WidgetBackupEntry(
                 providerPackage = packageName,
                 providerClass = CALENDAR_PROVIDER_CLASS,
                 userSerial = userSerial,
                 placement = Placement(
                     page = 0,
-                    x = calendarX,
+                    x = 0,
                     y = 0,
                     width = 1,
+                    height = 1,
+                ),
+            ),
+            WidgetBackupEntry(
+                providerPackage = packageName,
+                providerClass = MINIMAL_CLOCK_PROVIDER_CLASS,
+                userSerial = userSerial,
+                placement = Placement(
+                    page = 0,
+                    x = clockX,
+                    y = 0,
+                    width = clockWidth,
                     height = 1,
                 ),
             ),
