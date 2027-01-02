@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -93,6 +94,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -2299,6 +2301,24 @@ fun LauncherScreen(
                     // disposes the pointerInput scope or cancels the drag.
                     val isDraggingInPanel = dragSession != null && !isDesktopDrag
                     val panelTarget = dragSession?.panelTarget ?: PanelDropTarget.None
+                    val isDraggingPinnedInPanel = isDraggingInPanel &&
+                        dragSession?.origin is DragOrigin.Pinned &&
+                        alphabeticalDrawerAlpha > 0.2f
+                    val isHoveringDrawerToUnpin = isDraggingPinnedInPanel && (
+                        panelTarget == PanelDropTarget.UnpinToDrawer ||
+                            panelTarget is PanelDropTarget.DrawerSlot ||
+                            (panelTarget is PanelDropTarget.DrawerGroupCandidate && !panelTarget.armed)
+                        )
+                    val unpinDrawerHighlight by animateFloatAsState(
+                        targetValue = when {
+                            isHoveringDrawerToUnpin -> 1f
+                            isDraggingPinnedInPanel -> 0.32f
+                            else -> 0f
+                        },
+                        animationSpec = tween(durationMillis = 160),
+                        label = "unpinDrawerHighlight",
+                    )
+                    val unpinHighlightAccent = MaterialTheme.colorScheme.primary
                     val isDockDropFromDesktop = dragSession != null &&
                         isDesktopDrag &&
                         dragSession?.isWidgetDrag == false &&
@@ -2318,6 +2338,38 @@ fun LauncherScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .drawBehind {
+                                if (unpinDrawerHighlight > 0.01f &&
+                                    panelGridBounds != Rect.Zero &&
+                                    dividerCenterYPx > 0f
+                                ) {
+                                    val horizontalInset = 6.dp.toPx()
+                                    val topOffset = if (gridState.firstVisibleItemIndex > uiState.pinnedSlots.size) {
+                                        4.dp.toPx()
+                                    } else {
+                                        (dividerCenterYPx - panelGridBounds.top + 10.dp.toPx())
+                                            .coerceIn(0f, size.height)
+                                    }
+                                    val boxHeight = (size.height - topOffset - 6.dp.toPx()).coerceAtLeast(0f)
+                                    val boxWidth = (size.width - horizontalInset * 2f).coerceAtLeast(0f)
+                                    if (boxWidth > 0f && boxHeight > 0f) {
+                                        val corner = CornerRadius(20.dp.toPx(), 20.dp.toPx())
+                                        drawRoundRect(
+                                            color = unpinHighlightAccent.copy(alpha = 0.14f * unpinDrawerHighlight),
+                                            topLeft = Offset(horizontalInset, topOffset),
+                                            size = Size(boxWidth, boxHeight),
+                                            cornerRadius = corner,
+                                        )
+                                        drawRoundRect(
+                                            color = unpinHighlightAccent.copy(alpha = 0.58f * unpinDrawerHighlight),
+                                            topLeft = Offset(horizontalInset, topOffset),
+                                            size = Size(boxWidth, boxHeight),
+                                            cornerRadius = corner,
+                                            style = Stroke(width = 1.5.dp.toPx()),
+                                        )
+                                    }
+                                }
+                            }
                             .onGloballyPositioned { coords ->
                                 panelGridCoords = coords
                                 panelGridBounds = coords.boundsInRoot()
@@ -2593,7 +2645,7 @@ fun LauncherScreen(
                                 pinnedRows = uiState.pinnedRows,
                                 rowStepHeight = rowStepHeightDp,
                                 enabled = dragSession == null && openProgress > 0.25f,
-                                highlightUnpin = isDraggingInPanel && panelTarget == PanelDropTarget.UnpinToDrawer,
+                                highlightUnpin = isHoveringDrawerToUnpin,
                                 onResizeRows = controller::setPinnedRows,
                                 onResizingChanged = { isResizingDivider = it },
                                 onCenterYChanged = { dividerCenterYPx = it },
