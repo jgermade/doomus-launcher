@@ -45,6 +45,7 @@ body {
   color: var(--text);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 a {
@@ -89,6 +90,8 @@ header {
   font-weight: 700;
   font-size: 1.05rem;
   color: var(--text);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .brand:hover {
@@ -104,13 +107,15 @@ header {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   font-size: 0.94rem;
 }
 
 .nav-links a {
   color: var(--muted);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .nav-links a:hover,
@@ -126,6 +131,10 @@ header {
   grid-template-columns: 1.18fr 0.82fr;
   gap: 40px;
   align-items: center;
+}
+
+.hero > * {
+  min-width: 0;
 }
 
 .badge-row {
@@ -871,6 +880,7 @@ h1 {
   flex-direction: column;
   align-items: center;
   text-align: center;
+  min-width: 0;
 }
 
 .showcase-caption {
@@ -917,6 +927,7 @@ h2 {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 22px;
+  min-width: 0;
 }
 
 .card h3 {
@@ -967,6 +978,11 @@ h2 {
   padding: 2px 6px;
   border-radius: 6px;
   font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+
+.prose a {
+  overflow-wrap: anywhere;
 }
 
 .callout {
@@ -1026,6 +1042,7 @@ footer {
 @media (max-width: 900px) {
   .hero {
     grid-template-columns: 1fr;
+    gap: 32px;
     padding: 36px 0 24px;
   }
   .showcase-grid {
@@ -1034,5 +1051,85 @@ footer {
   }
   .grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .nav {
+    flex-direction: column;
+    align-items: flex-start;
+    height: auto;
+    padding: 12px 0;
+    gap: 8px;
+  }
+
+  .nav-links {
+    width: 100%;
+    gap: 6px 12px;
+    font-size: 0.84rem;
+  }
+}
+
+@media (max-width: 540px) {
+  .container {
+    padding: 0 18px;
+  }
+
+  .hero {
+    padding: 28px 0 20px;
+    gap: 28px;
+  }
+
+  h1 {
+    font-size: clamp(1.85rem, 8vw, 2.3rem);
+  }
+
+  .lead {
+    font-size: 1rem;
+    margin-bottom: 22px;
+  }
+
+  .cta-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cta-row .btn {
+    width: 100%;
+  }
+
+  .phone-shot {
+    max-width: 260px;
+  }
+
+  section {
+    padding: 28px 0;
+  }
+
+  h2 {
+    font-size: 1.45rem;
+  }
+
+  .section-sub {
+    margin-bottom: 22px;
+    font-size: 0.96rem;
+  }
+
+  .card {
+    padding: 18px;
+  }
+
+  .prose {
+    padding: 32px 0 48px;
+  }
+
+  .footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .footer-links {
+    gap: 10px 16px;
   }
 }
