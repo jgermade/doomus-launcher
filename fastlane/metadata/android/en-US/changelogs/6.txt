@@ -1,0 +1,2 @@
+- Highlighted the alphabetical drawer area when dragging an app or group from the dock so returning items to the drawer is immediately clear.
+- Displayed empty dock slots while dragging apps or groups on the desktop, while keeping the dock clean and unaffected when moving widgets.
