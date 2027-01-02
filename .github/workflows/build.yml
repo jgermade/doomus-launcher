@@ -88,6 +88,9 @@ jobs:
             TAG="${{ inputs.artifact_tag }}"
             cp app/build/outputs/apk/release/app-release.apk "dist/doomus-launcher-${TAG}.apk"
             cp app/build/outputs/bundle/release/app-release.aab "dist/doomus-launcher-${TAG}.aab"
+            if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
+              cp app/build/outputs/mapping/release/mapping.txt dist/mapping.txt
+            fi
             (cd dist && sha256sum "doomus-launcher-${TAG}.apk" "doomus-launcher-${TAG}.aab" > SHA256SUMS.txt)
             echo "artifact_name=doomus-launcher-${TAG}" >> "$GITHUB_OUTPUT"
           else

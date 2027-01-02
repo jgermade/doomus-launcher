@@ -12,6 +12,25 @@ on:
           - patch
           - minor
           - major
+      play_track:
+        description: Google Play track to upload to
+        required: true
+        default: internal
+        type: choice
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+          - none
+      play_status:
+        description: Google Play release status (use draft if app is still a draft app)
+        required: true
+        default: completed
+        type: choice
+        options:
+          - completed
+          - draft
 
 permissions:
   contents: write
@@ -132,3 +151,30 @@ jobs:
             "dist/SHA256SUMS.txt" \
             --title "Doomus Launcher ${TAG}" \
             --generate-notes
+
+      - name: Prepare Google Play release notes
+        if: ${{ inputs.play_track != 'none' && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        env:
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          mkdir -p play-whatsnew
+          CHANGELOG="fastlane/metadata/android/en-US/changelogs/${VERSION_CODE}.txt"
+          if [ -f "$CHANGELOG" ]; then
+            cp "$CHANGELOG" play-whatsnew/whatsnew-en-US
+          else
+            printf 'Release %s of Doomus Launcher.\n' "$TAG" > play-whatsnew/whatsnew-en-US
+          fi
+
+      - name: Upload AAB to Google Play (${{ inputs.play_track }})
+        if: ${{ inputs.play_track != 'none' && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.doomus.launcher
+          releaseFiles: dist/doomus-launcher-${{ needs.prepare.outputs.tag }}.aab
+          mappingFile: dist/mapping.txt
+          track: ${{ inputs.play_track }}
+          status: ${{ inputs.play_status }}
+          releaseName: ${{ needs.prepare.outputs.version_name }} (${{ needs.prepare.outputs.version_code }})
+          whatsNewDirectory: play-whatsnew
